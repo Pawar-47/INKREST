@@ -1,0 +1,17 @@
+{
+  "id": "docshadow_sd7k",
+  "displayName": "DocShadow SD7K",
+  "version": "1.0.0",
+  "task": "Document shadow removal and appearance restoration",
+  "url": "https://huggingface.co/T8RIN/imagetoolbox-models/resolve/main/scans/docshadow_sd7k.onnx",
+  "fileName": "docshadow_sd7k.onnx",
+  "sha256": "8c09b9320a0fb3c53806cdf9cb8410b3706c77caed81f4ec1cb0bf2cbd14b049",
+  "sizeBytes": 120041674,
+  "license": "MIT",
+  "attribution": "DocShadow: High-Resolution Document Shadow Removal via a Large-Scale Real-World Dataset and a Frequency-Aware Shadow Erasing Net, by Zinuo Li, Xuhang Chen, Chi-Man Pun and Xiaodong Cun (MIT). ONNX export by Fabio Milentiansen Sim (MIT). Mirror: T8RIN/imagetoolbox-models.",
+  "sourceUrl": "https://github.com/fabio-sim/DocShadow-ONNX-TensorRT",
+  "inputName": "image",
+  "outputName": "result",
+  "inputWidth": 256,
+  "inputHeight": 256
+}
