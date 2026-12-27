@@ -93,6 +93,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.mlkit.text.recognition)
     implementation(libs.onnxruntime.android)
+    implementation(libs.androidx.datastore.preferences)
 
     testImplementation(libs.junit)
 }

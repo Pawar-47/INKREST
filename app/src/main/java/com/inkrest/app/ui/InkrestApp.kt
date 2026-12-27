@@ -7,6 +7,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.inkrest.app.engine.RecoveryVariant
+import com.inkrest.app.ui.about.AboutScreen
 import com.inkrest.app.ui.advanced.AdvancedScreen
 import com.inkrest.app.ui.batch.BatchScreen
 import com.inkrest.app.ui.batch.PagePrepareScreen
@@ -14,10 +15,17 @@ import com.inkrest.app.ui.capture.CaptureScreen
 import com.inkrest.app.ui.diagnosis.DiagnosisScreen
 import com.inkrest.app.ui.editor.EditorScreen
 import com.inkrest.app.ui.home.HomeScreen
+import com.inkrest.app.ui.library.LibraryScreen
+import com.inkrest.app.ui.premium.PremiumScreen
 import com.inkrest.app.ui.recognition.RecognitionScreen
+import com.inkrest.app.ui.settings.SettingsScreen
 
 private object Routes {
     const val HOME = "home"
+    const val LIBRARY = "library"
+    const val SETTINGS = "settings"
+    const val PREMIUM = "premium"
+    const val ABOUT = "about"
     const val CAPTURE = "capture"
     const val DIAGNOSIS = "diagnosis/{docId}"
     const val EDITOR = "editor/{docId}?prefer={prefer}"
@@ -45,9 +53,51 @@ fun InkrestApp() {
     ) {
         composable(Routes.HOME) {
             HomeScreen(
-                onCapturePage = { navController.navigate(Routes.CAPTURE) },
+                onCaptureDocument = { navController.navigate(Routes.CAPTURE) },
+                onOpenLibrary = {
+                    navController.navigate(Routes.LIBRARY) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenDocument = { documentId, hasVersions ->
+                    val route = if (hasVersions) {
+                        Routes.editor(documentId)
+                    } else {
+                        Routes.diagnosis(documentId)
+                    }
+                    navController.navigate(route) {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenBatch = { batchId ->
                     navController.navigate(Routes.batch(batchId)) {
+                        launchSingleTop = true
+                    }
+                },
+            )
+        }
+        composable(Routes.LIBRARY) {
+            LibraryScreen(
+                onHome = {
+                    val popped = navController.popBackStack(Routes.HOME, inclusive = false)
+                    if (!popped) {
+                        navController.navigate(Routes.HOME) {
+                            popUpTo(0)
+                        }
+                    }
+                },
+                onOpenSettings = {
+                    navController.navigate(Routes.SETTINGS) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenPremium = {
+                    navController.navigate(Routes.PREMIUM) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenAbout = {
+                    navController.navigate(Routes.ABOUT) {
                         launchSingleTop = true
                     }
                 },
@@ -62,6 +112,15 @@ fun InkrestApp() {
                     }
                 },
             )
+        }
+        composable(Routes.SETTINGS) {
+            SettingsScreen()
+        }
+        composable(Routes.PREMIUM) {
+            PremiumScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.ABOUT) {
+            AboutScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.CAPTURE) {
             CaptureScreen(
@@ -83,6 +142,11 @@ fun InkrestApp() {
                 onBack = { navController.popBackStack() },
                 onOpenEditor = { id, preferredVariant ->
                     navController.navigate(Routes.editor(id, preferredVariant)) {
+                        popUpTo(Routes.HOME)
+                    }
+                },
+                onOpenAdvanced = { id ->
+                    navController.navigate(Routes.advanced(id)) {
                         popUpTo(Routes.HOME)
                     }
                 },

@@ -4,7 +4,7 @@
     <string name="tagline">Recover. Read. Remember.</string>
     <string name="home_headline">Recover a faded page</string>
     <string name="home_subhead">Bring back faded ink, pencil and print — privately, on your device.</string>
-    <string name="capture_page">Capture page</string>
+    <string name="capture_page">Capture Document</string>
     <string name="import_image">Import image</string>
     <string name="import_pdf">Import PDF</string>
     <string name="processing_page">Working on your page…</string>

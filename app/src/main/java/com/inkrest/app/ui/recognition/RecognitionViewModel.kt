@@ -116,12 +116,28 @@ class RecognitionViewModel(
         viewModelScope.launch {
             val document = repository.observeDocument(documentId).filterNotNull().first()
             val candidates = buildCandidates(document)
-            if (candidates.size > 1) {
-                val recommended = document.diagnosis?.recommendedVariant
-                val preferred = candidates.firstOrNull { it.variant == recommended }
-                    ?: candidates.firstOrNull { it.variant == RecoveryVariant.INK_ENHANCED }
-                    ?: candidates[1]
+            val recommended = document.diagnosis?.recommendedVariant
+            val preferred = candidates.firstOrNull { it.variant == recommended }
+                ?: candidates.firstOrNull { it.variant == RecoveryVariant.INK_ENHANCED }
+                ?: candidates.getOrNull(1)
+                ?: candidates.firstOrNull()
+            if (preferred != null) {
                 selectedKey.value = preferred.key
+                val existing = repository.observeOcr(documentId, preferred.key).first()
+                if (existing == null) {
+                    operation.value = operation.value.copy(
+                        isRecognizing = true,
+                        processingKey = preferred.key,
+                    )
+                    val result = repository.recognizeCandidate(document.id, preferred.key)
+                    operation.value = operation.value.copy(
+                        isRecognizing = false,
+                        processingKey = null,
+                    )
+                    if (result.isFailure) {
+                        eventChannel.send(RecognitionEvent.ShowMessage(R.string.ocr_failed))
+                    }
+                }
             }
         }
     }

@@ -100,6 +100,12 @@ class DocumentRepository(
     val recentDocuments: Flow<List<DocumentRecord>> =
         dao.observeRecent(RECENT_LIMIT).map { rows -> rows.map { it.toRecord() } }
 
+    val libraryDocuments: Flow<List<DocumentRecord>> =
+        dao.observeAll().map { rows -> rows.map { it.toRecord() } }
+
+    val ocrDocumentIds: Flow<Set<String>> =
+        dao.observeOcrDocumentIds().map { ids -> ids.toSet() }
+
     fun observeDocument(id: String): Flow<DocumentRecord?> =
         dao.observeDocument(id).map { row -> row?.toRecord() }
 

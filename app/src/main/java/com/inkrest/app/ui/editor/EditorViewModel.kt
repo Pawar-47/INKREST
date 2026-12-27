@@ -142,6 +142,43 @@ class EditorViewModel(
         pushAndApply(current, currentSnapshot, target)
     }
 
+    fun applyPreset(
+        variant: RecoveryVariant,
+        controls: RecoveryControls? = null,
+    ) {
+        val doc = document.value ?: return
+        val current = working.value
+        val currentSnapshot = current.snapshot ?: return
+        val version = latestVersionForVariant(doc, variant) ?: return
+        val base = snapshotOfVersion(version)
+        val target = if (controls != null) {
+            base.copy(controls = controls.sanitized(), isDraft = true)
+        } else {
+            base
+        }
+        if (target.anchorVersionId == currentSnapshot.anchorVersionId &&
+            target.isDraft == currentSnapshot.isDraft &&
+            target.controls == currentSnapshot.controls
+        ) {
+            return
+        }
+        previewJob?.cancel()
+        previewRequestId++
+        dragStartSnapshot = null
+        val needsPreview = target.isDraft && target.variant != null
+        working.value = WorkingState(
+            initialized = true,
+            snapshot = target,
+            previewRevision = current.previewRevision,
+            previewing = needsPreview,
+            undoStack = (current.undoStack + currentSnapshot).takeLast(MAX_HISTORY),
+            redoStack = emptyList(),
+        )
+        if (needsPreview) {
+            schedulePreview(delayMillis = 0L)
+        }
+    }
+
     fun selectSavedVersion(versionId: String) {
         val doc = document.value ?: return
         val current = working.value

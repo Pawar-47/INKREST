@@ -4,47 +4,48 @@ import android.content.ClipData
 import android.content.Intent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.CompareArrows
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Redo
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Subject
-import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -62,10 +63,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -73,11 +76,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
 import com.inkrest.app.InkrestApplication
 import com.inkrest.app.R
 import com.inkrest.app.domain.DocumentRecord
@@ -86,10 +93,14 @@ import com.inkrest.app.domain.RecoveryVersionRecord
 import com.inkrest.app.engine.RecoveryControls
 import com.inkrest.app.engine.RecoveryVariant
 import com.inkrest.app.image.BitmapDecoder
+import com.inkrest.app.ui.components.CircleGlassButton
+import com.inkrest.app.ui.components.GlassCard
+import com.inkrest.app.ui.components.InkrestBackground
 import com.inkrest.app.ui.components.InkrestTopBar
-import com.inkrest.app.ui.components.VariantChoiceChip
-import com.inkrest.app.ui.components.recoveryVariantDescription
-import com.inkrest.app.ui.components.recoveryVariantLabel
+import com.inkrest.app.ui.components.OptionRow
+import com.inkrest.app.ui.components.PillSegmentedControl
+import com.inkrest.app.ui.theme.InkNavy
+import com.inkrest.app.ui.theme.InkTextSecondary
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -99,10 +110,25 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private data class PreviewLoad(
+private data class BitmapLoad(
     val bitmap: ImageBitmap? = null,
     val done: Boolean = false,
 )
+
+private val CLEAN_PRESET_CONTROLS = RecoveryControls(
+    contrast = 0.68f,
+    backgroundCleanup = 0.78f,
+    sharpness = 0.45f,
+    inkPencilEmphasis = 0.55f,
+    recoveryIntensity = 0.6f,
+)
+
+private enum class RecoveryPreset(val label: String, val variant: RecoveryVariant) {
+    NATURAL("Natural", RecoveryVariant.NATURAL),
+    INK("Ink Enhance", RecoveryVariant.INK_ENHANCED),
+    PENCIL("Pencil", RecoveryVariant.PENCIL_ENHANCED),
+    CLEAN("Clean", RecoveryVariant.INK_ENHANCED),
+}
 
 @Composable
 fun EditorScreen(
@@ -155,100 +181,62 @@ fun EditorScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            InkrestTopBar(
-                title = uiState.document?.title ?: stringResource(R.string.recovery_title),
-                onBack = onBack,
-                actions = {
-                    IconButton(
-                        onClick = viewModel::undo,
-                        enabled = uiState.canUndo,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Undo,
-                            contentDescription = stringResource(R.string.undo),
-                        )
-                    }
-                    IconButton(
-                        onClick = viewModel::redo,
-                        enabled = uiState.canRedo,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Redo,
-                            contentDescription = stringResource(R.string.redo),
-                        )
-                    }
-                    IconButton(
-                        onClick = viewModel::exportCurrent,
-                        enabled = uiState.document != null && !uiState.isExporting,
-                    ) {
-                        if (uiState.isExporting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Share,
-                                contentDescription = stringResource(R.string.share_image),
-                            )
-                        }
-                    }
-                },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { innerPadding ->
-        val document = uiState.document
-        when {
-            !uiState.loaded -> Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentAlignment = Alignment.Center,
-            ) {
-                LoadingMessage(stringResource(R.string.document_loading))
-            }
-
-            document == null -> Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+    InkrestBackground {
+        Box(modifier = Modifier.fillMaxSize()) {
+            val document = uiState.document
+            when {
+                !uiState.loaded -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = stringResource(R.string.document_missing),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp),
-                    )
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
+
+                document == null -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlassCard(
+                        shape = RoundedCornerShape(24.dp),
+                        contentPadding = PaddingValues(20.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.document_missing),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkTextSecondary,
+                        )
+                    }
+                }
+
+                else -> EditorContent(
+                    uiState = uiState,
+                    document = document,
+                    onBack = onBack,
+                    onApplyPreset = viewModel::applyPreset,
+                    onSelectSavedVersion = viewModel::selectSavedVersion,
+                    onControlsChange = viewModel::updateControls,
+                    onControlsFinished = viewModel::finishControlsChange,
+                    onSaveVersion = viewModel::saveVersion,
+                    onExport = viewModel::exportCurrent,
+                    onUndo = viewModel::undo,
+                    onRedo = viewModel::redo,
+                    onOpenRecognition = { onOpenRecognition(document.id) },
+                    onOpenAdvanced = { onOpenAdvanced(document.id) },
+                    onOpenBatch = document.batchId?.let { batchId ->
+                        { onOpenBatch(batchId) }
+                    },
+                )
             }
 
-            else -> EditorContent(
-                uiState = uiState,
-                document = document,
-                onSelectVariant = viewModel::selectVariant,
-                onSelectSavedVersion = viewModel::selectSavedVersion,
-                onControlsChange = viewModel::updateControls,
-                onControlsFinished = viewModel::finishControlsChange,
-                onSaveVersion = viewModel::saveVersion,
-                onOpenRecognition = { onOpenRecognition(document.id) },
-                onOpenAdvanced = { onOpenAdvanced(document.id) },
-                onOpenBatch = document.batchId?.let { batchId ->
-                    { onOpenBatch(batchId) }
-                },
+            SnackbarHost(
+                hostState = snackbarHostState,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(16.dp),
             )
         }
     }
@@ -258,18 +246,24 @@ fun EditorScreen(
 private fun EditorContent(
     uiState: EditorUiState,
     document: DocumentRecord,
-    onSelectVariant: (RecoveryVariant?) -> Unit,
+    onBack: () -> Unit,
+    onApplyPreset: (RecoveryVariant, RecoveryControls?) -> Unit,
     onSelectSavedVersion: (String) -> Unit,
     onControlsChange: (RecoveryControls) -> Unit,
     onControlsFinished: () -> Unit,
     onSaveVersion: () -> Unit,
+    onExport: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
     onOpenRecognition: () -> Unit,
     onOpenAdvanced: () -> Unit,
     onOpenBatch: (() -> Unit)?,
-    modifier: Modifier = Modifier,
 ) {
+    var showOptions by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var originalTabOverride by remember { mutableStateOf<Boolean?>(null) }
     val editingVariant = uiState.editingVariant
+    val showOriginalOnly = originalTabOverride ?: (editingVariant == null)
 
     val selectedSavedVersion = if (!uiState.isDraft && editingVariant != null) {
         document.versions.firstOrNull { it.id == uiState.selectedVersionKey }
@@ -287,97 +281,360 @@ private fun EditorContent(
         else -> "saved:${uiState.selectedVersionKey}"
     }
 
-    var originalLoad by remember(document.id) { mutableStateOf(PreviewLoad()) }
+    var originalLoad by remember(document.id) { mutableStateOf(BitmapLoad()) }
     LaunchedEffect(document.id) {
-        originalLoad = PreviewLoad()
+        originalLoad = BitmapLoad()
         val bitmap = withContext(Dispatchers.IO) {
             BitmapDecoder.decodeOriented(document.originalFile, PREVIEW_MAX_DIMENSION)
                 ?.asImageBitmap()
         }
-        originalLoad = PreviewLoad(bitmap = bitmap, done = true)
+        originalLoad = BitmapLoad(bitmap = bitmap, done = true)
     }
 
-    var recoveredLoad by remember(recoveredLoadKey) { mutableStateOf(PreviewLoad()) }
+    var recoveredLoad by remember(recoveredLoadKey) { mutableStateOf(BitmapLoad()) }
     LaunchedEffect(recoveredLoadKey) {
-        recoveredLoad = PreviewLoad()
+        recoveredLoad = BitmapLoad()
         val file = recoveredFile
         val bitmap = if (file == null) {
             null
         } else {
             withContext(Dispatchers.IO) {
                 if (file.exists()) {
-                    BitmapDecoder.decodeOriented(file, PREVIEW_MAX_DIMENSION)
-                        ?.asImageBitmap()
+                    BitmapDecoder.decodeOriented(file, PREVIEW_MAX_DIMENSION)?.asImageBitmap()
                 } else {
                     null
                 }
             }
         }
-        recoveredLoad = PreviewLoad(bitmap = bitmap, done = true)
+        recoveredLoad = BitmapLoad(bitmap = bitmap, done = true)
     }
 
-    val waitingForRecovered = editingVariant != null && (
+    val waitingForRecovered = editingVariant != null && !showOriginalOnly && (
         uiState.isPreviewing ||
             !recoveredLoad.done ||
             (uiState.isDraft && uiState.draftPreviewPath == null)
         )
-    val recoveredPreviewFailed = editingVariant != null &&
-        !uiState.isDraft &&
-        recoveredLoad.done &&
-        recoveredLoad.bitmap == null &&
-        selectedSavedVersion != null
 
-    Column(modifier = modifier) {
-        VariantSelector(
-            document = document,
-            editingVariant = editingVariant,
-            onSelectVariant = onSelectVariant,
-            onOpenHistory = { showHistory = true },
-            onOpenRecognition = onOpenRecognition,
-            onOpenAdvanced = onOpenAdvanced,
-            onOpenBatch = onOpenBatch,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    fun selectPreset(preset: RecoveryPreset) {
+        originalTabOverride = false
+        if (preset == RecoveryPreset.CLEAN) {
+            onApplyPreset(preset.variant, CLEAN_PRESET_CONTROLS)
+        } else {
+            onApplyPreset(preset.variant, null)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding(),
+    ) {
+        InkrestTopBar(
+            title = "Recovery Result",
+            onBack = onBack,
+            actions = {
+                Box {
+                    CircleGlassButton(
+                        icon = Icons.Filled.Tune,
+                        contentDescription = "Recovery options",
+                        primary = true,
+                        onClick = { showOptions = true },
+                    )
+                    if (uiState.isDraft) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(11.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFFFC24B))
+                                .border(1.5.dp, Color.White, CircleShape),
+                        )
+                    }
+                }
+            },
         )
 
-        Box(
+        PillSegmentedControl(
+            options = listOf("Original", "Enhanced"),
+            selectedIndex = if (showOriginalOnly) 0 else 1,
+            onSelect = { index ->
+                if (index == 0) {
+                    originalTabOverride = true
+                } else {
+                    if (editingVariant == null) {
+                        val preferred = document.diagnosis?.recommendedVariant
+                            ?: RecoveryVariant.INK_ENHANCED
+                        val available = document.versions
+                        val target = available.firstOrNull { it.variant == preferred }?.variant
+                            ?: available.firstOrNull()?.variant
+                        if (target != null) {
+                            onApplyPreset(target, null)
+                        }
+                    }
+                    originalTabOverride = false
+                }
+            },
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+        )
+
+        GlassCard(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+            contentPadding = PaddingValues(8.dp),
         ) {
             val originalBitmap = originalLoad.bitmap
             when {
-                !originalLoad.done -> LoadingMessage(stringResource(R.string.document_loading))
-                originalBitmap == null -> Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                !originalLoad.done -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
+
+                originalBitmap == null -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = stringResource(R.string.image_unavailable),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp),
+                        color = InkTextSecondary,
                     )
                 }
-                else -> RecoveryViewer(
+
+                else -> SplitCompareViewer(
                     originalBitmap = originalBitmap,
                     recoveredBitmap = recoveredLoad.bitmap,
-                    comparing = editingVariant != null,
+                    showRecovered = !showOriginalOnly && editingVariant != null,
                     waitingForRecovered = waitingForRecovered,
-                    resetKey = buildResetKey(document.id, editingVariant, uiState),
+                    resetKey = "${document.id}:${editingVariant?.name}:${if (showOriginalOnly) "original" else "enhanced"}:${if (uiState.isDraft) "draft" else uiState.selectedVersionKey}",
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
 
-        ControlsPanel(
-            uiState = uiState,
-            document = document,
-            recoveredPreviewFailed = recoveredPreviewFailed,
-            onControlsChange = onControlsChange,
-            onControlsFinished = onControlsFinished,
-            onSaveVersion = onSaveVersion,
+        val hasControls = editingVariant != null
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Adjust Enhancement",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.5.sp,
+                        ),
+                        color = InkNavy,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            if (hasControls) {
+                                onControlsChange(RecoveryControls.Default)
+                                onControlsFinished()
+                                originalTabOverride = false
+                            }
+                        },
+                        enabled = hasControls && uiState.controls != RecoveryControls.Default,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "Reset adjustments",
+                            tint = if (hasControls && uiState.controls != RecoveryControls.Default) {
+                                InkNavy
+                            } else {
+                                InkTextSecondary.copy(alpha = 0.4f)
+                            },
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                }
+
+                if (uiState.isPreviewing) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    )
+                }
+
+                val controls = uiState.controls
+                EnhancementSlider(
+                    icon = Icons.Filled.WbSunny,
+                    label = "Contrast",
+                    value = controls.contrast,
+                    onValueChange = { value ->
+                        if (hasControls) {
+                            onControlsChange(controls.copy(contrast = value))
+                            originalTabOverride = false
+                        }
+                    },
+                    onValueChangeFinished = onControlsFinished,
+                )
+                EnhancementSlider(
+                    icon = Icons.Filled.WaterDrop,
+                    label = "Cleanup",
+                    value = controls.backgroundCleanup,
+                    onValueChange = { value ->
+                        if (hasControls) {
+                            onControlsChange(controls.copy(backgroundCleanup = value))
+                            originalTabOverride = false
+                        }
+                    },
+                    onValueChangeFinished = onControlsFinished,
+                )
+                EnhancementSlider(
+                    icon = Icons.Filled.AutoFixHigh,
+                    label = "Sharpness",
+                    value = controls.sharpness,
+                    onValueChange = { value ->
+                        if (hasControls) {
+                            onControlsChange(controls.copy(sharpness = value))
+                            originalTabOverride = false
+                        }
+                    },
+                    onValueChangeFinished = onControlsFinished,
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RecoveryPreset.entries.forEach { preset ->
+                        val selected = when (preset) {
+                            RecoveryPreset.NATURAL -> editingVariant == RecoveryVariant.NATURAL
+                            RecoveryPreset.INK -> editingVariant == RecoveryVariant.INK_ENHANCED &&
+                                controls == RecoveryControls.Default
+                            RecoveryPreset.PENCIL -> editingVariant == RecoveryVariant.PENCIL_ENHANCED
+                            RecoveryPreset.CLEAN -> editingVariant == RecoveryVariant.INK_ENHANCED &&
+                                controls == CLEAN_PRESET_CONTROLS
+                        }
+                        val thumbnailFile = latestVersionForVariant(document, preset.variant)?.file
+                            ?: document.originalFile
+                        PresetTile(
+                            label = preset.label,
+                            thumbnailFile = thumbnailFile,
+                            selected = selected,
+                            enabled = latestVersionForVariant(document, preset.variant) != null,
+                            onClick = { selectPreset(preset) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showOptions) {
+        AlertDialog(
+            onDismissRequest = { showOptions = false },
+            title = { Text("Recovery options", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    OptionRow(
+                        label = "Save version",
+                        value = when {
+                            uiState.isSaving -> "Saving…"
+                            uiState.isDraft -> "Unsaved changes"
+                            else -> "Saved version"
+                        },
+                        onClick = {
+                            if (uiState.isDraft) onSaveVersion()
+                            showOptions = false
+                        },
+                        showDivider = true,
+                    )
+                    OptionRow(
+                        label = "Export image",
+                        value = if (uiState.isExporting) "Preparing…" else "",
+                        onClick = {
+                            onExport()
+                            showOptions = false
+                        },
+                        showDivider = true,
+                    )
+                    OptionRow(
+                        label = "Undo",
+                        value = if (uiState.canUndo) "" else "Unavailable",
+                        onClick = {
+                            onUndo()
+                            showOptions = false
+                        },
+                        showDivider = true,
+                    )
+                    OptionRow(
+                        label = "Redo",
+                        value = if (uiState.canRedo) "" else "Unavailable",
+                        onClick = {
+                            onRedo()
+                            showOptions = false
+                        },
+                        showDivider = true,
+                    )
+                    OptionRow(
+                        label = "Version history",
+                        value = "${document.versions.size} saved",
+                        onClick = {
+                            showOptions = false
+                            showHistory = true
+                        },
+                        showDivider = true,
+                    )
+                    OptionRow(
+                        label = "Recognize text",
+                        value = "",
+                        onClick = {
+                            showOptions = false
+                            onOpenRecognition()
+                        },
+                        showDivider = true,
+                    )
+                    OptionRow(
+                        label = "Advanced Enhancement",
+                        value = "",
+                        onClick = {
+                            showOptions = false
+                            onOpenAdvanced()
+                        },
+                        showDivider = onOpenBatch != null,
+                    )
+                    if (onOpenBatch != null) {
+                        OptionRow(
+                            label = "PDF pages",
+                            value = "",
+                            onClick = {
+                                showOptions = false
+                                onOpenBatch()
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showOptions = false }) { Text("Close") }
+            },
         )
     }
 
@@ -388,6 +645,7 @@ private fun EditorContent(
             isDraft = uiState.isDraft,
             onSelect = { versionId ->
                 onSelectSavedVersion(versionId)
+                originalTabOverride = false
                 showHistory = false
             },
             onDismiss = { showHistory = false },
@@ -395,406 +653,148 @@ private fun EditorContent(
     }
 }
 
-private fun buildResetKey(
-    documentId: String,
-    editingVariant: RecoveryVariant?,
-    uiState: EditorUiState,
-): String {
-    val anchor = if (uiState.isDraft) {
-        "draft-${editingVariant?.name}"
-    } else {
-        uiState.selectedVersionKey
-    }
-    return "$documentId:${editingVariant?.name ?: ORIGINAL_SELECTION}:$anchor"
-}
-
 @Composable
-private fun VariantSelector(
-    document: DocumentRecord,
-    editingVariant: RecoveryVariant?,
-    onSelectVariant: (RecoveryVariant?) -> Unit,
-    onOpenHistory: () -> Unit,
-    onOpenRecognition: () -> Unit,
-    onOpenAdvanced: () -> Unit,
-    onOpenBatch: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        VariantChoiceChip(
-            label = stringResource(R.string.original),
-            selected = editingVariant == null,
-            onClick = { onSelectVariant(null) },
-        )
-        RecoveryVariant.entries.forEach { variant ->
-            if (document.versions.any { it.variant == variant }) {
-                VariantChoiceChip(
-                    label = recoveryVariantLabel(variant),
-                    selected = editingVariant == variant,
-                    onClick = { onSelectVariant(variant) },
-                )
-            }
-        }
-        if (document.versions.isNotEmpty()) {
-            AssistChip(
-                onClick = onOpenHistory,
-                label = { Text(text = stringResource(R.string.version_history)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Filled.History,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                colors = AssistChipDefaults.assistChipColors(
-                    leadingIconContentColor = MaterialTheme.colorScheme.primary,
-                ),
-            )
-        }
-        AssistChip(
-            onClick = onOpenRecognition,
-            label = { Text(text = stringResource(R.string.ocr_recognize)) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Filled.Subject,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            },
-            colors = AssistChipDefaults.assistChipColors(
-                leadingIconContentColor = MaterialTheme.colorScheme.primary,
-            ),
-        )
-        AssistChip(
-            onClick = onOpenAdvanced,
-            label = { Text(text = stringResource(R.string.advanced_chip)) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Filled.AutoFixHigh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            },
-            colors = AssistChipDefaults.assistChipColors(
-                leadingIconContentColor = MaterialTheme.colorScheme.primary,
-            ),
-        )
-        if (onOpenBatch != null) {
-            AssistChip(
-                onClick = onOpenBatch,
-                label = { Text(text = stringResource(R.string.pdf_pages)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Filled.PictureAsPdf,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                colors = AssistChipDefaults.assistChipColors(
-                    leadingIconContentColor = MaterialTheme.colorScheme.primary,
-                ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ControlsPanel(
-    uiState: EditorUiState,
-    document: DocumentRecord,
-    recoveredPreviewFailed: Boolean,
-    onControlsChange: (RecoveryControls) -> Unit,
-    onControlsFinished: () -> Unit,
-    onSaveVersion: () -> Unit,
-) {
-    val editingVariant = uiState.editingVariant
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 400.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (editingVariant == null) {
-                            stringResource(R.string.original)
-                        } else {
-                            recoveryVariantLabel(editingVariant)
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = if (editingVariant == null) {
-                            stringResource(R.string.variant_desc_original)
-                        } else {
-                            recoveryVariantDescription(editingVariant)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (editingVariant != null) {
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                    ) {
-                        Text(
-                            text = if (uiState.isDraft) {
-                                stringResource(R.string.unsaved_changes)
-                            } else {
-                                stringResource(R.string.saved_state)
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
-            }
-
-            if (editingVariant == null) {
-                if (document.versions.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.recovery_unavailable),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                } else {
-                    Text(
-                        text = stringResource(R.string.derived_versions_saved, document.versions.size),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.original_no_adjust),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(R.string.zoom_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                if (uiState.isPreviewing) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.preview_refreshing),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (recoveredPreviewFailed) {
-                    Text(
-                        text = stringResource(R.string.recovery_preview_unavailable),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-
-                val controls = uiState.controls
-                ControlSlider(
-                    label = stringResource(R.string.contrast),
-                    value = controls.contrast,
-                    onValueChange = { onControlsChange(controls.copy(contrast = it)) },
-                    onValueChangeFinished = onControlsFinished,
-                )
-                ControlSlider(
-                    label = stringResource(R.string.background_cleanup),
-                    value = controls.backgroundCleanup,
-                    onValueChange = { onControlsChange(controls.copy(backgroundCleanup = it)) },
-                    onValueChangeFinished = onControlsFinished,
-                )
-                ControlSlider(
-                    label = stringResource(R.string.sharpness),
-                    value = controls.sharpness,
-                    onValueChange = { onControlsChange(controls.copy(sharpness = it)) },
-                    onValueChangeFinished = onControlsFinished,
-                )
-                ControlSlider(
-                    label = stringResource(R.string.ink_pencil_emphasis),
-                    value = controls.inkPencilEmphasis,
-                    onValueChange = { onControlsChange(controls.copy(inkPencilEmphasis = it)) },
-                    onValueChangeFinished = onControlsFinished,
-                )
-                ControlSlider(
-                    label = stringResource(R.string.recovery_intensity),
-                    value = controls.recoveryIntensity,
-                    onValueChange = { onControlsChange(controls.copy(recoveryIntensity = it)) },
-                    onValueChangeFinished = onControlsFinished,
-                )
-
-                Button(
-                    onClick = onSaveVersion,
-                    enabled = uiState.isDraft && !uiState.isSaving,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                ) {
-                    if (uiState.isSaving) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                        Spacer(modifier = Modifier.size(10.dp))
-                    }
-                    Text(
-                        text = if (uiState.isSaving) {
-                            stringResource(R.string.saving_version)
-                        } else {
-                            stringResource(R.string.save_version)
-                        },
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.derived_versions_saved, document.versions.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ControlSlider(
+private fun EnhancementSlider(
+    icon: ImageVector,
     label: String,
     value: Float,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = "${(value.coerceIn(0f, 1f) * 100f).roundToInt()}%",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = InkNavy.copy(alpha = 0.85f),
+                modifier = Modifier.size(18.dp),
             )
         }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            onValueChangeFinished = onValueChangeFinished,
-            valueRange = 0f..1f,
-            modifier = Modifier.fillMaxWidth(),
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                    ),
+                    color = InkNavy,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "${(value.coerceIn(0f, 1f) * 100f).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                    ),
+                    color = InkTextSecondary,
+                )
+            }
+            Slider(
+                value = value.coerceIn(0f, 1f),
+                onValueChange = onValueChange,
+                onValueChangeFinished = onValueChangeFinished,
+                valueRange = 0f..1f,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(30.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PresetTile(
+    label: String,
+    thumbnailFile: File,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+                } else {
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                },
+            )
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    Color.White.copy(alpha = 0.8f)
+                },
+                shape = shape,
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AsyncImage(
+            model = thumbnailFile,
+            contentDescription = label,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFFEDF3FB)),
+        )
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                fontSize = 10.5.sp,
+            ),
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                InkNavy.copy(alpha = if (enabled) 0.9f else 0.45f)
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
 }
 
 @Composable
-private fun VersionHistoryDialog(
-    versions: List<RecoveryVersionRecord>,
-    selectedKey: String,
-    isDraft: Boolean,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(R.string.version_history_title)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 380.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                versions.sortedByDescending { it.createdAt }.forEach { version ->
-                    val selected = version.id == selectedKey && !isDraft
-                    val settingsLabel = if (version.configuration.controls == RecoveryControls.Default) {
-                        stringResource(R.string.default_settings)
-                    } else {
-                        stringResource(R.string.custom_settings)
-                    }
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics(mergeDescendants = true) { }
-                            .clickable { onSelect(version.id) },
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = recoveryVariantLabel(version.variant),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                            Text(
-                                text = "${formatVersionTime(version.createdAt)} · $settingsLabel",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.close))
-            }
-        },
-    )
-}
-
-@Composable
-private fun RecoveryViewer(
+private fun SplitCompareViewer(
     originalBitmap: ImageBitmap,
     recoveredBitmap: ImageBitmap?,
-    comparing: Boolean,
+    showRecovered: Boolean,
     waitingForRecovered: Boolean,
     resetKey: String,
     modifier: Modifier = Modifier,
 ) {
-    val showRecovered = comparing && recoveredBitmap != null
+    val hasRecovered = showRecovered && recoveredBitmap != null
     val density = LocalDensity.current
 
     BoxWithConstraints(
@@ -810,12 +810,13 @@ private fun RecoveryViewer(
 
         var scale by remember(resetKey) { mutableFloatStateOf(1f) }
         var panOffset by remember(resetKey) { mutableStateOf(Offset.Zero) }
-        var split by remember(resetKey) { mutableFloatStateOf(0.5f) }
+        var split by remember(resetKey) { mutableFloatStateOf(0.48f) }
 
         Box(
             modifier = Modifier
                 .size(displayWidth, displayHeight)
-                .clip(MaterialTheme.shapes.large),
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFFF3F6FA)),
         ) {
             Box(
                 modifier = Modifier
@@ -845,17 +846,17 @@ private fun RecoveryViewer(
             ) {
                 Image(
                     bitmap = originalBitmap,
-                    contentDescription = stringResource(R.string.original),
-                    contentScale = ContentScale.FillBounds,
+                    contentDescription = "Original",
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (showRecovered && recoveredBitmap != null) {
+                if (hasRecovered && recoveredBitmap != null) {
                     Image(
                         bitmap = recoveredBitmap,
-                        contentDescription = stringResource(R.string.recovered_page),
-                        contentScale = ContentScale.FillBounds,
+                        contentDescription = "Recovered result",
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .matchParentSize()
+                            .fillMaxSize()
                             .drawWithContent {
                                 clipRect(left = size.width * split) {
                                     this@drawWithContent.drawContent()
@@ -866,45 +867,39 @@ private fun RecoveryViewer(
             }
 
             if (waitingForRecovered) {
-                CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center),
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0x22FFFFFF)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(30.dp),
+                        strokeWidth = 3.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
 
-            if (showRecovered) {
-                val dividerColor = MaterialTheme.colorScheme.primary
+            if (hasRecovered) {
                 Canvas(modifier = Modifier.matchParentSize()) {
                     val x = size.width * split
                     drawLine(
-                        color = dividerColor,
+                        color = Color.White,
                         start = Offset(x, 0f),
                         end = Offset(x, size.height),
                         strokeWidth = 2.dp.toPx(),
                     )
                 }
 
-                CompareBadge(
-                    text = stringResource(R.string.before),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp),
-                )
-                CompareBadge(
-                    text = stringResource(R.string.after),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(10.dp),
-                )
-
-                val handleDescription = stringResource(R.string.compare_handle_description)
-                Box(
+                val handleDescription = "Drag to compare original and enhanced"
+                Surface(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .offset {
                             IntOffset(
                                 x = (imageWidthPx * split - handleSizePx / 2f).roundToInt(),
-                                y = (imageHeightPx / 2f - handleSizePx / 2f).roundToInt(),
+                                y = (imageHeightPx * 0.62f - handleSizePx / 2f).roundToInt(),
                             )
                         }
                         .size(HANDLE_SIZE)
@@ -916,89 +911,106 @@ private fun RecoveryViewer(
                                     .coerceIn(0.02f, 0.98f)
                             }
                         },
-                    contentAlignment = Alignment.Center,
+                    shape = CircleShape,
+                    color = Color.White,
+                    shadowElevation = 5.dp,
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        tonalElevation = 4.dp,
-                        modifier = Modifier.size(HANDLE_SIZE),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.CompareArrows,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Filled.ChevronLeft,
+                            contentDescription = null,
+                            tint = InkNavy,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.ChevronRight,
+                            contentDescription = null,
+                            tint = InkNavy,
+                            modifier = Modifier.size(15.dp),
+                        )
                     }
                 }
-            }
-
-            if (scale > 1.01f) {
-                AssistChip(
-                    onClick = {
-                        scale = 1f
-                        panOffset = Offset.Zero
-                    },
-                    label = { Text(text = stringResource(R.string.reset_view)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        labelColor = MaterialTheme.colorScheme.onSurface,
-                        leadingIconContentColor = MaterialTheme.colorScheme.primary,
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(10.dp),
-                )
             }
         }
     }
 }
 
 @Composable
-private fun CompareBadge(
-    text: String,
-    modifier: Modifier = Modifier,
+private fun VersionHistoryDialog(
+    versions: List<RecoveryVersionRecord>,
+    selectedKey: String,
+    isDraft: Boolean,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.primary,
-        tonalElevation = 3.dp,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-        )
-    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Saved versions", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                versions.sortedByDescending { it.createdAt }.forEach { version ->
+                    val selected = version.id == selectedKey && !isDraft
+                    val settingsLabel = if (version.configuration.controls == RecoveryControls.Default) {
+                        "Default settings"
+                    } else {
+                        "Custom adjustments"
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(version.id) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                        },
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = variantLabel(version.variant),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "${formatVersionTime(version.createdAt)} · $settingsLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkTextSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }
 
-@Composable
-private fun LoadingMessage(text: String) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+private fun latestVersionForVariant(
+    document: DocumentRecord,
+    variant: RecoveryVariant,
+): RecoveryVersionRecord? = document.versions
+    .filter { it.variant == variant }
+    .maxByOrNull { it.createdAt }
+
+private fun variantLabel(variant: RecoveryVariant): String = when (variant) {
+    RecoveryVariant.NATURAL -> "Natural"
+    RecoveryVariant.INK_ENHANCED -> "Ink Enhanced"
+    RecoveryVariant.PENCIL_ENHANCED -> "Pencil Enhanced"
 }
 
 private fun formatVersionTime(timestamp: Long): String {
@@ -1009,5 +1021,5 @@ private fun formatVersionTime(timestamp: Long): String {
 }
 
 private const val PREVIEW_MAX_DIMENSION = 1600
-private const val MAX_ZOOM = 5f
-private val HANDLE_SIZE = 48.dp
+private const val MAX_ZOOM = 4f
+private val HANDLE_SIZE = 42.dp

@@ -5,6 +5,7 @@ import android.content.Context
 import com.inkrest.app.data.DocumentRepository
 import com.inkrest.app.data.local.InkrestDatabase
 import com.inkrest.app.data.model.RestorationModelManager
+import com.inkrest.app.data.settings.SettingsRepository
 import com.inkrest.app.engine.DocumentDiagnosisEngine
 import com.inkrest.app.engine.FaithfulRecoveryPipeline
 import com.inkrest.app.engine.advanced.AdvancedRestorationEngine
@@ -23,6 +24,10 @@ class AppContainer(context: Context) {
 
     val restorationModelManager: RestorationModelManager by lazy {
         RestorationModelManager(appContext)
+    }
+
+    val settingsRepository: SettingsRepository by lazy {
+        SettingsRepository(appContext)
     }
 
     private val advancedRestorationEngine: AdvancedRestorationEngine by lazy {

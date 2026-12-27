@@ -33,6 +33,8 @@ sealed interface DiagnosisEvent {
         val preferredVariant: RecoveryVariant,
     ) : DiagnosisEvent
 
+    data class OpenAdvanced(val documentId: String) : DiagnosisEvent
+
     data class ShowMessage(val messageRes: Int) : DiagnosisEvent
 }
 
@@ -72,7 +74,10 @@ class DiagnosisViewModel(
         selectedOverride.value = variant
     }
 
-    fun startRecovery(useDiagnosisProfile: Boolean) {
+    fun startRecovery(
+        useDiagnosisProfile: Boolean,
+        openAdvanced: Boolean = false,
+    ) {
         if (recovering.value) return
         val state = uiState.value
         if (state.document == null) return
@@ -87,7 +92,11 @@ class DiagnosisViewModel(
             )
             recovering.value = false
             result.onSuccess {
-                eventChannel.send(DiagnosisEvent.OpenEditor(documentId, preferred))
+                if (openAdvanced) {
+                    eventChannel.send(DiagnosisEvent.OpenAdvanced(documentId))
+                } else {
+                    eventChannel.send(DiagnosisEvent.OpenEditor(documentId, preferred))
+                }
             }.onFailure {
                 eventChannel.send(DiagnosisEvent.ShowMessage(R.string.recovery_failed))
             }

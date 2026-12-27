@@ -14,6 +14,13 @@ interface DocumentDao {
     fun observeRecent(limit: Int): Flow<List<DocumentWithVersions>>
 
     @Transaction
+    @Query("SELECT * FROM documents ORDER BY importedAt DESC")
+    fun observeAll(): Flow<List<DocumentWithVersions>>
+
+    @Query("SELECT DISTINCT documentId FROM ocr_results")
+    fun observeOcrDocumentIds(): Flow<List<String>>
+
+    @Transaction
     @Query("SELECT * FROM documents WHERE id = :id")
     fun observeDocument(id: String): Flow<DocumentWithVersions?>
 
