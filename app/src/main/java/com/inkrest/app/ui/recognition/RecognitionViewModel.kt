@@ -8,12 +8,19 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.inkrest.app.R
 import com.inkrest.app.data.DocumentRepository
 import com.inkrest.app.data.ShareableImage
+import com.inkrest.app.data.model.ModelAvailability
+import com.inkrest.app.data.model.TrOcrModelManifest
+import com.inkrest.app.data.settings.SettingsRepository
 import com.inkrest.app.domain.DocumentRecord
 import com.inkrest.app.domain.ORIGINAL_SELECTION
 import com.inkrest.app.domain.OcrResultRecord
 import com.inkrest.app.engine.RecoveryVariant
+import com.inkrest.app.engine.ocr.HandwritingFallbackReason
+import com.inkrest.app.engine.ocr.RecognitionEngine
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,12 +32,20 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class OcrCandidate(
     val key: String,
     val variant: RecoveryVariant?,
     val file: File,
+)
+
+data class HandwritingModelUiState(
+    val availability: ModelAvailability = ModelAvailability.NOT_INSTALLED,
+    val manifest: TrOcrModelManifest? = null,
+    val isDownloading: Boolean = false,
+    val progressPercent: Int? = null,
 )
 
 data class RecognitionUiState(
@@ -44,6 +59,8 @@ data class RecognitionUiState(
     val isComparing: Boolean = false,
     val processingKey: String? = null,
     val isExporting: Boolean = false,
+    val engine: RecognitionEngine = RecognitionEngine.PRINTED,
+    val handwritingModel: HandwritingModelUiState = HandwritingModelUiState(),
 )
 
 sealed interface RecognitionEvent {
@@ -63,14 +80,37 @@ private data class RecognitionDocumentState(
     val document: DocumentRecord? = null,
 )
 
+private data class RecognitionCoreState(
+    val loaded: Boolean = false,
+    val document: DocumentRecord? = null,
+    val selectedKey: String = ORIGINAL_SELECTION,
+    val result: OcrResultRecord? = null,
+    val allResults: List<OcrResultRecord> = emptyList(),
+)
+
+private data class EngineUiState(
+    val engine: RecognitionEngine = RecognitionEngine.PRINTED,
+    val model: HandwritingModelUiState = HandwritingModelUiState(),
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecognitionViewModel(
     private val documentId: String,
     private val repository: DocumentRepository,
+    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     private val selectedKey = MutableStateFlow(ORIGINAL_SELECTION)
     private val operation = MutableStateFlow(OcrOperation())
+    private val engineState = MutableStateFlow(
+        EngineUiState(
+            model = HandwritingModelUiState(
+                availability = runCatching { repository.handwritingModelAvailability() }
+                    .getOrDefault(ModelAvailability.NOT_INSTALLED),
+                manifest = runCatching { repository.handwritingModelManifest() }.getOrNull(),
+            ),
+        ),
+    )
 
     private val documentFlow = repository.observeDocument(documentId)
         .map { document -> RecognitionDocumentState(loaded = true, document = document) }
@@ -84,24 +124,39 @@ class RecognitionViewModel(
         repository.observeOcr(documentId, key)
     }
 
-    val uiState: StateFlow<RecognitionUiState> = combine(
+    private val coreFlow = combine(
         documentFlow,
         selectedKey,
         selectedResultFlow,
         repository.observeAllOcr(documentId),
-        operation,
-    ) { documentState, key, result, allResults, op ->
-        RecognitionUiState(
+    ) { documentState, key, result, allResults ->
+        RecognitionCoreState(
             loaded = documentState.loaded,
             document = documentState.document,
-            candidates = buildCandidates(documentState.document),
             selectedKey = key,
             result = result,
             allResults = allResults,
+        )
+    }
+
+    val uiState: StateFlow<RecognitionUiState> = combine(
+        coreFlow,
+        operation,
+        engineState,
+    ) { core, op, engine ->
+        RecognitionUiState(
+            loaded = core.loaded,
+            document = core.document,
+            candidates = buildCandidates(core.document),
+            selectedKey = core.selectedKey,
+            result = core.result,
+            allResults = core.allResults,
             isRecognizing = op.isRecognizing,
             isComparing = op.isComparing,
             processingKey = op.processingKey,
             isExporting = op.isExporting,
+            engine = engine.engine,
+            handwritingModel = engine.model,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -112,8 +167,18 @@ class RecognitionViewModel(
     private val eventChannel = Channel<RecognitionEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
 
+    private var downloadJob: Job? = null
+
     init {
         viewModelScope.launch {
+            val settings = runCatching { settingsRepository.settings.first() }.getOrNull()
+            if (settings?.handwritingRecognition == true) {
+                val availability = runCatching { repository.handwritingModelAvailability() }
+                    .getOrDefault(ModelAvailability.NOT_INSTALLED)
+                if (availability == ModelAvailability.READY) {
+                    engineState.update { it.copy(engine = RecognitionEngine.HANDWRITING) }
+                }
+            }
             val document = repository.observeDocument(documentId).filterNotNull().first()
             val candidates = buildCandidates(document)
             val recommended = document.diagnosis?.recommendedVariant
@@ -129,12 +194,18 @@ class RecognitionViewModel(
                         isRecognizing = true,
                         processingKey = preferred.key,
                     )
-                    val result = repository.recognizeCandidate(document.id, preferred.key)
+                    val result = repository.recognizeCandidate(
+                        documentId = document.id,
+                        candidateKey = preferred.key,
+                        engine = engineState.value.engine,
+                    )
                     operation.value = operation.value.copy(
                         isRecognizing = false,
                         processingKey = null,
                     )
-                    if (result.isFailure) {
+                    result.onSuccess { outcome ->
+                        reportFallback(outcome.fallbackReason)
+                    }.onFailure {
                         eventChannel.send(RecognitionEvent.ShowMessage(R.string.ocr_failed))
                     }
                 }
@@ -150,6 +221,14 @@ class RecognitionViewModel(
         }
     }
 
+    fun selectEngine(engine: RecognitionEngine) {
+        val op = operation.value
+        if (op.isRecognizing || op.isComparing) return
+        engineState.update { current ->
+            if (current.engine == engine) current else current.copy(engine = engine)
+        }
+    }
+
     fun recognizeSelected() {
         val op = operation.value
         if (op.isRecognizing || op.isComparing) return
@@ -157,13 +236,16 @@ class RecognitionViewModel(
         val document = uiState.value.document ?: return
 
         viewModelScope.launch {
+            val engine = engineState.value.engine
             operation.value = op.copy(isRecognizing = true, processingKey = key)
-            val result = repository.recognizeCandidate(document.id, key)
+            val result = repository.recognizeCandidate(document.id, key, engine)
             operation.value = operation.value.copy(
                 isRecognizing = false,
                 processingKey = null,
             )
-            result.onFailure {
+            result.onSuccess { outcome ->
+                reportFallback(outcome.fallbackReason)
+            }.onFailure {
                 eventChannel.send(RecognitionEvent.ShowMessage(R.string.ocr_failed))
             }
         }
@@ -177,12 +259,18 @@ class RecognitionViewModel(
         if (candidates.isEmpty()) return
 
         viewModelScope.launch {
+            val engine = engineState.value.engine
             operation.value = op.copy(isRecognizing = true, isComparing = true)
             var failed = false
+            var fallbackReason: HandwritingFallbackReason? = null
             for (candidate in candidates) {
                 operation.value = operation.value.copy(processingKey = candidate.key)
-                val result = repository.recognizeCandidate(document.id, candidate.key)
-                if (result.isFailure) failed = true
+                val result = repository.recognizeCandidate(document.id, candidate.key, engine)
+                if (result.isFailure) {
+                    failed = true
+                } else if (fallbackReason == null) {
+                    fallbackReason = result.getOrNull()?.fallbackReason
+                }
             }
             operation.value = operation.value.copy(
                 isRecognizing = false,
@@ -191,7 +279,71 @@ class RecognitionViewModel(
             )
             if (failed) {
                 eventChannel.send(RecognitionEvent.ShowMessage(R.string.ocr_compare_partial))
+            } else {
+                reportFallback(fallbackReason)
             }
+        }
+    }
+
+    fun downloadHandwritingModel() {
+        if (engineState.value.model.isDownloading) return
+        downloadJob = viewModelScope.launch {
+            updateModelState { it.copy(isDownloading = true, progressPercent = 0) }
+            val result = repository.downloadHandwritingModel { downloaded, total ->
+                val percent = if (total > 0L) {
+                    ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                } else {
+                    null
+                }
+                updateModelState { it.copy(progressPercent = percent) }
+            }
+            updateModelState {
+                it.copy(
+                    isDownloading = false,
+                    progressPercent = null,
+                    availability = runCatching { repository.handwritingModelAvailability() }
+                        .getOrDefault(ModelAvailability.NOT_INSTALLED),
+                )
+            }
+            result.onSuccess {
+                eventChannel.send(RecognitionEvent.ShowMessage(R.string.ocr_handwriting_download_complete))
+            }.onFailure { error ->
+                if (error !is CancellationException) {
+                    eventChannel.send(RecognitionEvent.ShowMessage(R.string.ocr_handwriting_download_failed))
+                }
+            }
+        }
+    }
+
+    fun cancelHandwritingModelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        viewModelScope.launch {
+            updateModelState {
+                it.copy(
+                    isDownloading = false,
+                    progressPercent = null,
+                    availability = runCatching { repository.handwritingModelAvailability() }
+                        .getOrDefault(ModelAvailability.NOT_INSTALLED),
+                )
+            }
+            eventChannel.send(RecognitionEvent.ShowMessage(R.string.ocr_handwriting_download_cancelled))
+        }
+    }
+
+    fun removeHandwritingModel() {
+        val op = operation.value
+        if (op.isRecognizing || op.isComparing || engineState.value.model.isDownloading) return
+        viewModelScope.launch {
+            runCatching { repository.removeHandwritingModel() }
+            updateModelState {
+                it.copy(
+                    availability = runCatching { repository.handwritingModelAvailability() }
+                        .getOrDefault(ModelAvailability.NOT_INSTALLED),
+                    progressPercent = null,
+                )
+            }
+            eventChannel.send(RecognitionEvent.ShowMessage(R.string.ocr_handwriting_model_removed))
         }
     }
 
@@ -219,6 +371,24 @@ class RecognitionViewModel(
             }.onFailure {
                 eventChannel.send(RecognitionEvent.ShowMessage(R.string.ocr_export_failed))
             }
+        }
+    }
+
+    private fun updateModelState(transform: (HandwritingModelUiState) -> HandwritingModelUiState) {
+        engineState.update { current ->
+            current.copy(model = transform(current.model))
+        }
+    }
+
+    private suspend fun reportFallback(reason: HandwritingFallbackReason?) {
+        when (reason) {
+            HandwritingFallbackReason.MODEL_NOT_INSTALLED -> eventChannel.send(
+                RecognitionEvent.ShowMessage(R.string.ocr_handwriting_fallback_not_installed),
+            )
+            HandwritingFallbackReason.MODEL_RUNTIME_FAILURE -> eventChannel.send(
+                RecognitionEvent.ShowMessage(R.string.ocr_handwriting_fallback_failed),
+            )
+            null -> Unit
         }
     }
 
@@ -253,8 +423,9 @@ class RecognitionViewModel(
         fun factory(
             documentId: String,
             repository: DocumentRepository,
+            settingsRepository: SettingsRepository,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { RecognitionViewModel(documentId, repository) }
+            initializer { RecognitionViewModel(documentId, repository, settingsRepository) }
         }
     }
 }

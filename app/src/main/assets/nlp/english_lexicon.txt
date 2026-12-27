@@ -1,0 +1,49 @@
+# INKREST offline English lexicon for context-aware candidate ranking.
+# Curated high-frequency English words plus handwritten letter, lecture and business vocabulary.
+the be to of and a in that have i it for not on with he as you do at this but his by from they we
+say her she or an will my one all would there their what so up out if about who get which go me
+when make can like time no just him know take people into year your good some could them see
+other than then now look only come its over think also back after use two how our work first well
+way even new want because any these give day most us is was are been has had were said did got
+made find found take took give gave come came see saw know knew think thought tell told ask asked
+call called try tried need needed feel felt leave left put keep let begin seem help talk turn start
+show hear play run move live believe hold bring happen write provide sit stand lose pay meet include
+continue set learn change lead understand watch follow stop create speak read allow add spend grow
+open walk win offer remember love consider appear buy wait serve die send expect build stay fall cut
+reach kill remain suggest raise pass sell require report decide pull return explain hope develop carry
+break receive agree support hit produce eat cover catch draw choose cause point listen realize place
+close involve increase reduce improve improve create design plan schedule project meeting lecture note
+notes class course study lesson chapter page document letter email message report review summary exam
+test question answer problem solution example exercise homework assignment professor teacher student
+university college school library research science history mathematics physics chemistry biology
+computer program code data system network model analysis result method process function value
+tomorrow today yesterday morning afternoon evening night week month year monday tuesday wednesday
+thursday friday saturday sunday january february march april may june july august september october
+november december dear sir madam friend family mother father brother sister son daughter sincerely
+regards best wishes truly yours thank thanks please sorry welcome congratulations hope find finds
+found well good great nice happy glad pleased grateful kind wonderful excellent important necessary
+possible available ready sure certain clear simple easy difficult hard long short small large big little
+old new young early late quick slow high low right wrong true false full empty open closed same
+different next last first second third final total whole part piece group team member people person
+someone everyone anyone nothing something anything everything here there where when why how what who
+which whose whom while before after during until since because although though unless however therefore
+also too very really quite rather almost already always never often sometimes usually together alone
+again once twice maybe perhaps probably certainly definitely absolutely completely exactly directly
+finally quickly slowly carefully easily clearly simply truly actually basically generally normally
+usually immediately suddenly eventually recently currently previously especially particularly
+meeting schedule scheduled project plan task deadline office business company client customer service
+product market sales price cost budget invoice payment account order delivery report proposal contract
+agreement document file record email address phone number contact information details update request
+approved pending complete completed progress status priority urgent important review discuss decide
+decision action follow next step today tomorrow week weekend month quarter annual monthly weekly daily
+morning afternoon evening lunch dinner break travel visit arrive leave return call write send receive
+question questions answer answers ask asked regarding about concerning project meeting tomorrow
+follow up followup update updates team work working works worked help support assist assistance
+letter letters note notes study studies student students teacher teachers class classes lecture
+lectures lesson lessons chapter chapters page pages book books read reading write writing written
+hand writing handwritten signature signed name names date dates time times place places
+faded faint light dark clear unclear visible invisible readable unreadable pencil ink paper page
+recover recovered recovery enhance enhanced enhancement faithful natural sharpen sharpness cleanup
+contrast intensity quality original image scan scanned copy capture import export share save
+correct correction recognition recognize text words word line lines paragraph sentence sentences
+tomorrow tornorrow tomorow tommorow meet met meeting know knew known please pleased pleasure

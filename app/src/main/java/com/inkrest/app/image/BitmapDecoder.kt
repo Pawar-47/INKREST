@@ -5,21 +5,27 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
+import kotlin.math.roundToInt
 
 object BitmapDecoder {
     /**
      * Decodes [file] with EXIF orientation applied. When [maxDimension] is set, the decoded
-     * bitmap is downsampled so its longer side is at most roughly that value.
+     * bitmap is sampled with the smallest power-of-two inSampleSize that still keeps the
+     * longer side at or above [maxDimension], then scaled down if needed. This avoids the
+     * resolution loss of plain power-of-two sampling (for example a 4000 px page must not
+     * become 1000 px when 1600 px was requested).
      */
     fun decodeOriented(file: File, maxDimension: Int): Bitmap? {
         if (!file.exists()) return null
+        val target = maxDimension.coerceAtLeast(1)
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
+        val longestSide = maxOf(bounds.outWidth, bounds.outHeight)
         var sampleSize = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > maxDimension) {
+        while (longestSide / (sampleSize * 2) >= target) {
             sampleSize *= 2
         }
 
@@ -27,8 +33,17 @@ object BitmapDecoder {
             inSampleSize = sampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
-        return applyExifOrientation(bitmap, readOrientation(file))
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
+        val oriented = applyExifOrientation(decoded, readOrientation(file))
+        val orientedLongest = maxOf(oriented.width, oriented.height)
+        if (orientedLongest <= target) return oriented
+
+        val scale = target.toDouble() / orientedLongest
+        val width = (oriented.width * scale).roundToInt().coerceAtLeast(1)
+        val height = (oriented.height * scale).roundToInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(oriented, width, height, true)
+        if (scaled !== oriented) oriented.recycle()
+        return scaled
     }
 
     /**

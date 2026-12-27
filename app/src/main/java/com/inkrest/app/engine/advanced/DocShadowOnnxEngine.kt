@@ -3,6 +3,7 @@ package com.inkrest.app.engine.advanced
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import ai.onnxruntime.TensorInfo
 import android.graphics.Bitmap
 import java.io.File
 import java.nio.ByteBuffer
@@ -10,30 +11,38 @@ import java.nio.ByteOrder
 import java.util.Collections
 
 /**
- * Thin ONNX Runtime wrapper for the DocShadow SD7K shadow-removal model.
- * Input: 1x3x256x256 RGB float in [0,1]. Output: 1x3x256x256 RGB float in [0,1].
+ * ONNX Runtime wrapper for DocShadow SD7K.
+ *
+ * Reference preprocessing (fabio-sim/DocShadow-ONNX-TensorRT, onnx_runner/docshadow.py):
+ * RGB, float32, [0,1], NCHW. The exported graph has a single "image" input and "result"
+ * output. The release model accepts dynamic spatial dimensions; when the graph reports fixed
+ * dimensions those are honoured, otherwise 512x512 is used instead of the previous 256x256
+ * resize so thin handwriting survives in the illumination correction step better.
  */
 class DocShadowOnnxEngine(
-    private val inputWidth: Int = 256,
-    private val inputHeight: Int = 256,
+    private val preferredInputSize: Int = 512,
 ) {
     private var cachedSession: OrtSession? = null
     private var cachedModelPath: String? = null
+    private var inputWidth = 256
+    private var inputHeight = 256
 
     @Synchronized
     fun restore(source: Bitmap, modelFile: File): Bitmap {
         if (!modelFile.exists()) throw IllegalStateException("Model file is missing")
         val session = sessionFor(modelFile)
-        val scaled = if (source.width == inputWidth && source.height == inputHeight) {
+        val targetWidth = inputWidth
+        val targetHeight = inputHeight
+        val scaled = if (source.width == targetWidth && source.height == targetHeight) {
             source
         } else {
-            Bitmap.createScaledBitmap(source, inputWidth, inputHeight, true)
+            Bitmap.createScaledBitmap(source, targetWidth, targetHeight, true)
         }
 
         try {
-            val pixelCount = inputWidth * inputHeight
+            val pixelCount = targetWidth * targetHeight
             val pixels = IntArray(pixelCount)
-            scaled.getPixels(pixels, 0, inputWidth, 0, 0, inputWidth, inputHeight)
+            scaled.getPixels(pixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
             val buffer = ByteBuffer
                 .allocateDirect(pixelCount * CHANNELS * Float.SIZE_BYTES)
                 .order(ByteOrder.nativeOrder())
@@ -53,7 +62,7 @@ class DocShadowOnnxEngine(
             buffer.rewind()
 
             val environment = OrtEnvironment.getEnvironment()
-            val shape = longArrayOf(1L, CHANNELS.toLong(), inputHeight.toLong(), inputWidth.toLong())
+            val shape = longArrayOf(1L, CHANNELS.toLong(), targetHeight.toLong(), targetWidth.toLong())
             val inputTensor = OnnxTensor.createTensor(environment, buffer, shape)
             try {
                 val inputName = session.inputNames.first()
@@ -113,15 +122,38 @@ class DocShadowOnnxEngine(
         cachedModelPath = null
     }
 
+    @Synchronized
+    fun inputDimensions(): Pair<Int, Int> = inputWidth to inputHeight
+
     private fun sessionFor(modelFile: File): OrtSession {
         val path = modelFile.absolutePath
         val existing = cachedSession
         if (existing != null && cachedModelPath == path) return existing
         runCatching { existing?.close() }
         val created = OrtEnvironment.getEnvironment().createSession(path)
+        inferInputDimensions(created)
         cachedSession = created
         cachedModelPath = path
         return created
+    }
+
+    private fun inferInputDimensions(session: OrtSession) {
+        val info = runCatching {
+            session.inputInfo.values.firstOrNull()?.info as? TensorInfo
+        }.getOrNull()
+        val shape = info?.shape
+        val dynamicSize = (preferredInputSize / 32) * 32
+        if (shape != null && shape.size >= 4) {
+            val height = shape[2].toInt()
+            val width = shape[3].toInt()
+            if (height in 64..2048 && width in 64..2048) {
+                inputHeight = height
+                inputWidth = width
+                return
+            }
+        }
+        inputHeight = dynamicSize.coerceIn(256, 768)
+        inputWidth = dynamicSize.coerceIn(256, 768)
     }
 
     private fun toByte(value: Float): Int =

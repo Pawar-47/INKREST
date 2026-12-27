@@ -263,7 +263,7 @@ fun SettingsScreen() {
                     if (showHandwriting) {
                         OcrSwitchRow(
                             title = "Handwriting Recognition",
-                            subtitle = "Enable experimental model",
+                            subtitle = "Prefer downloaded TrOCR model in Text Recognition",
                             checked = settings.handwritingRecognition,
                             onCheckedChange = viewModel::setHandwritingRecognition,
                         )

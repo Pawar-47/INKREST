@@ -33,6 +33,13 @@ compare, fine-tune, recognize and share.
 - English printed OCR with bundled ML Kit Text Recognition v2: per-line
   confidence, tap-to-locate bounding boxes, comparison across variants, editable
   transcription kept separate from machine output, and plain-text export.
+- Optional dedicated handwritten-line recognition with TrOCR Small Handwritten
+  (ONNX Runtime, user-downloaded encoder/decoder with SHA-256 verification, bundled
+  tokenizer). Line crops come from ML Kit boxes with a horizontal-projection fallback;
+  printed ML Kit stays the default and any missing/failed model falls back to it.
+- Offline context-aware recognition review: lexicon/confusion/phrase candidate
+  ranking keeps raw OCR, contextual text and user corrections separate, with
+  flagged-token review and "Keep raw OCR".
 - Advanced Enhancement: stronger classical processing plus an optional DocShadow
   SD7K ONNX model (downloaded only on user request, SHA-256 verified, stored in
   app storage). Model output is reduced to a low-frequency lighting/colour gain
@@ -40,9 +47,9 @@ compare, fine-tune, recognize and share.
   model-enhanced or fallback, checked for artifacts, and replaced with faithful
   recovery when a check fails or the model cannot run.
 
-Core recovery is fully offline. The `INTERNET` permission is used only for the
-optional restoration model download. The app declares the camera permission and
-disables cloud backup and device-transfer extraction.
+Core recovery and printed OCR are fully offline. The `INTERNET` permission is used only for
+optional model downloads (DocShadow restoration model and TrOCR handwriting model).
+The app declares the camera permission and disables cloud backup and device-transfer extraction.
 
 ## Package layout
 
@@ -50,11 +57,13 @@ disables cloud backup and device-transfer extraction.
 com.inkrest.app
 ├── data/            DocumentRepository, PDF/OCR/advanced persistence, workers
 ├── data/local/      Room entities, DAO, database and migrations
-├── data/model/      Optional restoration model manifest and downloader
+├── data/model/      Optional restoration and TrOCR handwriting model manifests/downloaders
 ├── domain/          Document, version, OCR and advanced-result models
 ├── engine/          OpenCV faithful pipeline, diagnosis, tuning and codecs
-├── engine/ocr/      ML Kit Text Recognition v2 adapter
+├── engine/ocr/      ML Kit adapter, optional TrOCR ONNX engine and tokenizer
 ├── engine/advanced/ DocShadow ONNX engine and advanced restoration pipeline
+├── engine/recognition/ Offline context-aware recognition post-processor
+├── engine/quality/  Recovery and text-quality metrics (CER/WER)
 ├── image/           EXIF-aware bitmap decoding
 └── ui/              theme, home, diagnosis, capture, editor, PDF batch,
                      page prepare, recognition and advanced screens
@@ -74,14 +83,28 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Optional restoration model
 
-- Model: DocShadow SD7K (`docshadow_sd7k.onnx`, ONNX opset 12, 1×3×256×256 RGB
-  input in `[0,1]`, 1×3×256×256 RGB output in `[0,1]`).
+- Model: DocShadow SD7K (`docshadow_sd7k.onnx`, ONNX opset 12; the exported graph
+  accepts dynamic spatial input, so INKREST uses 512×512 when dimensions are
+  dynamic and honours fixed graph dimensions otherwise; RGB in `[0,1]`).
 - Manifest: `app/src/main/assets/models/docshadow_sd7k.json` (URL, size and
   SHA-256 checksum).
 - Download URL: `https://huggingface.co/T8RIN/imagetoolbox-models/resolve/main/scans/docshadow_sd7k.onnx`
 - License: MIT. DocShadow by Zinuo Li, Xuhang Chen, Chi-Man Pun and Xiaodong Cun;
   ONNX export by Fabio Milentiansen Sim. License text is bundled in
   `app/src/main/assets/models/LICENSE-DocShadow.txt`.
+
+## Optional handwriting model
+
+- Model: TrOCR Small Handwritten (`Xenova/trocr-small-handwritten`, ONNX quantized
+  encoder + decoder, about 61 MB total, RGB 384×384 line crops normalized to `[-1, 1]`).
+- Manifest: `app/src/main/assets/models/trocr/manifest.json` with sizes and SHA-256
+  checksums for both files; tokenizer is bundled at
+  `app/src/main/assets/models/trocr/tokenizer.json`.
+- Printed ML Kit remains the default; TrOCR is selected per recognition in the
+  Text Recognition screen after the user downloads the model. Model download uses
+  the same temporary-file + size/SHA-256 verification pattern as DocShadow.
+- License: MIT (Microsoft TrOCR, Xenova ONNX conversion); see
+  `app/src/main/assets/models/LICENSE-TrOCR.txt`.
 
 All derived files are new images; the source file is never rewritten.
 

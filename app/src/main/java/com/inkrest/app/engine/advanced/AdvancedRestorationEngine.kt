@@ -204,8 +204,15 @@ class AdvancedRestorationEngine(
 
     private fun applyNeuralGainCorrection(source: Bitmap, modelFile: java.io.File): Bitmap {
         check(OpenCVLoader.initLocal()) { "OpenCV native library could not be loaded" }
-        val inputSmall = Bitmap.createScaledBitmap(source, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE, true)
-        val neuralSmall = onnxEngine.restore(inputSmall, modelFile)
+        // The ONNX engine chooses the model's real input size (512 for dynamic graphs) and
+        // returns a shadow-free RGB page at that resolution. The source comparison image is
+        // resized to the same resolution so the gain map is computed pixel-for-pixel.
+        val neuralSmall = onnxEngine.restore(source, modelFile)
+        val inputSmall = if (source.width == neuralSmall.width && source.height == neuralSmall.height) {
+            source
+        } else {
+            Bitmap.createScaledBitmap(source, neuralSmall.width, neuralSmall.height, true)
+        }
 
         val srcRgba = Mat()
         val srcRgb = Mat()
@@ -246,7 +253,9 @@ class AdvancedRestorationEngine(
             fillWithScalar(upper, gain.size(), Scalar(2.0, 2.0, 2.0))
             Core.max(gain, lower, gain)
             Core.min(gain, upper, gain)
-            Imgproc.GaussianBlur(gain, gainBlurred, Size(0.0, 0.0), 4.0)
+            // Smooth enough to remove model texture while keeping local shadow boundaries
+            // at the higher model resolution.
+            Imgproc.GaussianBlur(gain, gainBlurred, Size(0.0, 0.0), 2.5)
             Imgproc.resize(
                 gainBlurred,
                 gainUp,
@@ -306,38 +315,18 @@ class AdvancedRestorationEngine(
                 ARTIFACT_SIZE,
             )
 
-            val faithfulLuma = lumaArray(faithfulPixels)
-            val candidateLuma = lumaArray(candidatePixels)
-            val faithfulDark = faithfulLuma.count { it < DARK_LUMA_THRESHOLD }
-            val candidateDark = candidateLuma.count { it < DARK_LUMA_THRESHOLD }
-            val retention = when {
-                faithfulDark > 0 -> candidateDark.toFloat() / faithfulDark.toFloat()
-                candidateDark > 0 -> 2.0f
-                else -> 1.0f
-            }
-            var diffSum = 0f
-            var mean = 0f
-            for (index in candidateLuma.indices) {
-                diffSum += kotlin.math.abs(candidateLuma[index] - faithfulLuma[index])
-                mean += candidateLuma[index]
-            }
-            val difference = diffSum / candidateLuma.size
-            mean /= candidateLuma.size
-            var variance = 0f
-            for (value in candidateLuma) {
-                val delta = value - mean
-                variance += delta * delta
-            }
-            val stdDev = kotlin.math.sqrt(variance / candidateLuma.size)
-
+            val metrics = com.inkrest.app.engine.quality.RecoveryQualityEvaluator.evaluate(
+                referencePixels = faithfulPixels,
+                candidatePixels = candidatePixels,
+            )
             val finding = when {
-                stdDev < 4f -> ArtifactFinding.BLANK_RESULT
-                retention < 0.65f -> ArtifactFinding.STROKE_LOSS
-                retention > 2.8f -> ArtifactFinding.DARK_ARTIFACT_INCREASE
-                difference > 68f -> ArtifactFinding.LARGE_APPEARANCE_CHANGE
+                metrics.candidateContrastStdDev < 4f -> ArtifactFinding.BLANK_RESULT
+                metrics.strokeRetention < 0.65f -> ArtifactFinding.STROKE_LOSS
+                metrics.strokeRetention > 2.8f -> ArtifactFinding.DARK_ARTIFACT_INCREASE
+                metrics.meanAbsoluteLumaDifference > 68f -> ArtifactFinding.LARGE_APPEARANCE_CHANGE
                 else -> ArtifactFinding.PASSED
             }
-            return ArtifactReport(finding, retention)
+            return ArtifactReport(finding, metrics.strokeRetention)
         } finally {
             if (faithfulSmall !== faithful) faithfulSmall.recycle()
             if (candidateSmall !== candidate) candidateSmall.recycle()
@@ -353,17 +342,7 @@ class AdvancedRestorationEngine(
         }
     }
 
-    private fun lumaArray(pixels: IntArray): FloatArray = FloatArray(pixels.size) { index ->
-        val pixel = pixels[index]
-        val red = (pixel shr 16) and 0xFF
-        val green = (pixel shr 8) and 0xFF
-        val blue = pixel and 0xFF
-        0.299f * red + 0.587f * green + 0.114f * blue
-    }
-
     private companion object {
-        const val MODEL_INPUT_SIZE = 256
         const val ARTIFACT_SIZE = 192
-        const val DARK_LUMA_THRESHOLD = 120f
     }
 }

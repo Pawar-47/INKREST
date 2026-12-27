@@ -88,6 +88,8 @@ data class OcrResultEntity(
     val imageWidth: Int,
     val imageHeight: Int,
     val createdAt: Long,
+    val contextualText: String = "",
+    val correctionsJson: String = "",
 )
 
 @Entity(

@@ -21,6 +21,8 @@ import com.inkrest.app.data.local.RecoveryVersionEntity
 import com.inkrest.app.data.model.ModelAvailability
 import com.inkrest.app.data.model.RestorationModelManager
 import com.inkrest.app.data.model.RestorationModelManifest
+import com.inkrest.app.data.model.TrOcrModelManager
+import com.inkrest.app.data.model.TrOcrModelManifest
 import com.inkrest.app.domain.AdvancedResultRecord
 import com.inkrest.app.domain.DocumentRecord
 import com.inkrest.app.domain.DocumentSource
@@ -43,8 +45,15 @@ import com.inkrest.app.engine.advanced.AdvancedFallbackReason
 import com.inkrest.app.engine.advanced.AdvancedRestorationEngine
 import com.inkrest.app.engine.advanced.AdvancedResultKind
 import com.inkrest.app.engine.advanced.ArtifactFinding
+import com.inkrest.app.engine.ocr.HandwritingFallbackReason
+import com.inkrest.app.engine.ocr.HandwritingRecognitionEngine
 import com.inkrest.app.engine.ocr.OcrCodec
+import com.inkrest.app.engine.ocr.RecognitionEngine
+import com.inkrest.app.engine.ocr.RecognitionOutcome
 import com.inkrest.app.engine.ocr.TextRecognitionEngine
+import com.inkrest.app.engine.recognition.ContextAwareRecognitionEngine
+import com.inkrest.app.engine.recognition.ContextCorrectionCodec
+import com.inkrest.app.engine.recognition.RecognitionLineInput
 import com.inkrest.app.image.BitmapDecoder
 import java.io.File
 import java.io.FileOutputStream
@@ -92,6 +101,9 @@ class DocumentRepository(
     private val textRecognitionEngine: TextRecognitionEngine,
     private val advancedEngine: AdvancedRestorationEngine,
     private val modelManager: RestorationModelManager,
+    private val contextAwareEngine: ContextAwareRecognitionEngine,
+    private val handwritingModelManager: TrOcrModelManager,
+    private val handwritingEngine: HandwritingRecognitionEngine,
 ) {
     private val appContext = context.applicationContext
     private val filesDir: File = appContext.filesDir
@@ -129,7 +141,8 @@ class DocumentRepository(
     suspend fun recognizeCandidate(
         documentId: String,
         candidateKey: String,
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+        engine: RecognitionEngine = RecognitionEngine.PRINTED,
+    ): Result<RecognitionOutcome> = withContext(Dispatchers.IO) {
         try {
             val row = dao.getDocument(documentId)
                 ?: throw IOException("Document not found")
@@ -145,8 +158,51 @@ class DocumentRepository(
             val bitmap = BitmapDecoder.decodeOriented(sourceFile, OCR_MAX_DIMENSION)
                 ?: throw IOException("Could not decode candidate image")
             try {
-                val result = textRecognitionEngine.recognize(bitmap)
-                val machineText = result.lines.joinToString(separator = "\n") { it.text }.trim()
+                val printedResult = textRecognitionEngine.recognize(bitmap)
+                var rawResult = printedResult
+                var usedHandwriting = false
+                var fallbackReason: HandwritingFallbackReason? = null
+                if (engine == RecognitionEngine.HANDWRITING) {
+                    val modelReady = runCatching {
+                        handwritingModelManager.availability() == ModelAvailability.READY
+                    }.getOrDefault(false)
+                    if (!modelReady) {
+                        fallbackReason = HandwritingFallbackReason.MODEL_NOT_INSTALLED
+                    } else {
+                        val handwritingResult = try {
+                            handwritingEngine.recognize(bitmap, printedResult)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Throwable) {
+                            handwritingEngine.close()
+                            null
+                        }
+                        if (handwritingResult != null &&
+                            handwritingResult.lines.any { it.text.isNotBlank() }
+                        ) {
+                            rawResult = handwritingResult
+                            usedHandwriting = true
+                        } else {
+                            handwritingEngine.close()
+                            fallbackReason = HandwritingFallbackReason.MODEL_RUNTIME_FAILURE
+                        }
+                    }
+                }
+                val result = rawResult
+                val contextResult = contextAwareEngine.process(
+                    result.lines.map { line ->
+                        RecognitionLineInput(
+                            text = line.text,
+                            left = line.left,
+                            top = line.top,
+                            right = line.right,
+                            bottom = line.bottom,
+                            confidence = line.confidence,
+                        )
+                    },
+                )
+                val machineText = contextResult.rawText.trim()
+                val contextualText = contextResult.contextualText.trim()
                 val existing = dao.getOcr(documentId, candidateKey)
                 val preservedCorrection = if (
                     existing != null && existing.machineText == machineText
@@ -174,9 +230,17 @@ class DocumentRepository(
                         imageWidth = result.imageWidth,
                         imageHeight = result.imageHeight,
                         createdAt = System.currentTimeMillis(),
+                        contextualText = contextualText,
+                        correctionsJson = ContextCorrectionCodec.encode(contextResult.tokens),
                     ),
                 )
-                Result.success(Unit)
+                Result.success(
+                    RecognitionOutcome(
+                        engineVersion = result.engineVersion,
+                        usedHandwriting = usedHandwriting,
+                        fallbackReason = fallbackReason,
+                    ),
+                )
             } finally {
                 if (!bitmap.isRecycled) bitmap.recycle()
             }
@@ -236,6 +300,19 @@ class DocumentRepository(
 
     fun removeRestorationModel() {
         modelManager.remove()
+    }
+
+    fun handwritingModelManifest(): TrOcrModelManifest = handwritingModelManager.manifest
+
+    fun handwritingModelAvailability(): ModelAvailability = handwritingModelManager.availability()
+
+    suspend fun downloadHandwritingModel(
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+    ): Result<Unit> = handwritingModelManager.download(onProgress)
+
+    fun removeHandwritingModel() {
+        handwritingEngine.close()
+        handwritingModelManager.remove()
     }
 
     fun observeAdvancedResults(documentId: String): Flow<List<AdvancedResultRecord>> =
@@ -1086,6 +1163,8 @@ class DocumentRepository(
         imageWidth = imageWidth,
         imageHeight = imageHeight,
         createdAt = createdAt,
+        contextualText = contextualText,
+        tokens = ContextCorrectionCodec.decode(correctionsJson),
     )
 
     private fun AdvancedResultEntity.toDomain(): AdvancedResultRecord = AdvancedResultRecord(

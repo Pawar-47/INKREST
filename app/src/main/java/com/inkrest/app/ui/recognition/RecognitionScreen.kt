@@ -73,8 +73,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.inkrest.app.InkrestApplication
 import com.inkrest.app.R
+import com.inkrest.app.data.model.ModelAvailability
 import com.inkrest.app.domain.OcrResultRecord
 import com.inkrest.app.engine.RecoveryVariant
+import com.inkrest.app.engine.ocr.RecognitionEngine
+import com.inkrest.app.engine.recognition.TokenStatus
 import com.inkrest.app.image.BitmapDecoder
 import com.inkrest.app.ui.components.CircleGlassButton
 import com.inkrest.app.ui.components.GlassCard
@@ -107,6 +110,7 @@ fun RecognitionScreen(
         factory = RecognitionViewModel.factory(
             documentId = documentId,
             repository = application.container.documentRepository,
+            settingsRepository = application.container.settingsRepository,
         ),
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -181,6 +185,10 @@ fun RecognitionScreen(
                     onCompareAll = viewModel::compareAllVariants,
                     onSaveCorrection = viewModel::saveCorrection,
                     onExportText = viewModel::exportText,
+                    onSelectEngine = viewModel::selectEngine,
+                    onDownloadHandwritingModel = viewModel::downloadHandwritingModel,
+                    onCancelHandwritingDownload = viewModel::cancelHandwritingModelDownload,
+                    onRemoveHandwritingModel = viewModel::removeHandwritingModel,
                 )
             }
 
@@ -205,12 +213,17 @@ private fun RecognitionContent(
     onCompareAll: () -> Unit,
     onSaveCorrection: (String) -> Unit,
     onExportText: (String) -> Unit,
+    onSelectEngine: (RecognitionEngine) -> Unit,
+    onDownloadHandwritingModel: () -> Unit,
+    onCancelHandwritingDownload: () -> Unit,
+    onRemoveHandwritingModel: () -> Unit,
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
     var highlightedLine by remember { mutableIntStateOf(-1) }
     var showEditDialog by remember { mutableStateOf(false) }
+    var showReviewDialog by remember { mutableStateOf(false) }
     var editText by remember { mutableStateOf("") }
 
     val result = uiState.result
@@ -270,6 +283,11 @@ private fun RecognitionContent(
                     editText = displayText
                     showEditDialog = true
                 },
+                onReview = { showReviewDialog = true },
+                onSelectEngine = onSelectEngine,
+                onDownloadHandwritingModel = onDownloadHandwritingModel,
+                onCancelHandwritingDownload = onCancelHandwritingDownload,
+                onRemoveHandwritingModel = onRemoveHandwritingModel,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -290,7 +308,12 @@ private fun RecognitionContent(
             onDismissRequest = { showEditDialog = false },
             title = { Text("Edit Text", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OutlinedTextField(
                         value = editText,
                         onValueChange = { editText = it },
@@ -302,6 +325,18 @@ private fun RecognitionContent(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    result?.machineText?.takeIf { it.isNotBlank() }?.let { raw ->
+                        Text(
+                            text = "Raw OCR result (preserved)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = raw,
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -319,6 +354,115 @@ private fun RecognitionContent(
             },
         )
     }
+
+    if (showReviewDialog && result != null) {
+        AlertDialog(
+            onDismissRequest = { showReviewDialog = false },
+            title = { Text("Recognition review", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Recognizer: ${recognitionEngineProvenance(result.engine)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Raw OCR (unchanged)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = result.machineText.ifBlank { "No text" },
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (result.hasContextualChanges) {
+                        Text(
+                            text = "Context-aware result",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = result.contextualText,
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    result.reviewableTokens.forEach { token ->
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            contentPadding = PaddingValues(10.dp),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = when (token.status) {
+                                        TokenStatus.CONTEXT_CORRECTED -> "Context-corrected"
+                                        TokenStatus.UNCERTAIN -> "Uncertain"
+                                        TokenStatus.UNREADABLE -> "Unreadable"
+                                        else -> "Reviewed"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = if (token.status == TokenStatus.CONTEXT_CORRECTED) {
+                                        "“${token.raw}” → “${token.finalWord}”"
+                                    } else {
+                                        "“${token.raw}”"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (token.alternatives.isNotEmpty()) {
+                                    Text(
+                                        text = "Alternatives: ${token.alternatives.joinToString(", ")}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                token.confidence?.let { confidence ->
+                                    Text(
+                                        text = "OCR confidence: ${(confidence * 100f).roundToInt()}%",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                token.reason?.let { reason ->
+                                    Text(
+                                        text = reason,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showReviewDialog = false }) { Text("Close") }
+            },
+            dismissButton = {
+                if (result.hasContextualChanges) {
+                    TextButton(
+                        onClick = {
+                            onSaveCorrection(result.machineText)
+                            showReviewDialog = false
+                        },
+                    ) {
+                        Text("Keep raw OCR")
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -330,6 +474,11 @@ private fun RecognizedTextTab(
     onCopy: () -> Unit,
     onExport: () -> Unit,
     onEdit: () -> Unit,
+    onReview: () -> Unit,
+    onSelectEngine: (RecognitionEngine) -> Unit,
+    onDownloadHandwritingModel: () -> Unit,
+    onCancelHandwritingDownload: () -> Unit,
+    onRemoveHandwritingModel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val result = uiState.result
@@ -343,6 +492,17 @@ private fun RecognizedTextTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Spacer(modifier = Modifier.height(6.dp))
+
+        RecognitionModelCard(
+            uiState = uiState,
+            result = result,
+            isBusy = isBusy,
+            onSelectEngine = onSelectEngine,
+            onRecognize = onRecognize,
+            onDownload = onDownloadHandwritingModel,
+            onCancelDownload = onCancelHandwritingDownload,
+            onRemove = onRemoveHandwritingModel,
+        )
 
         GlassCard(
             modifier = Modifier
@@ -427,6 +587,12 @@ private fun RecognizedTextTab(
                 }
 
                 else -> Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = recognitionEngineProvenance(result.engine),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
                     if (result.correctedText != null) {
                         Text(
                             text = "Correction saved",
@@ -436,6 +602,22 @@ private fun RecognizedTextTab(
                         )
                         Text(
                             text = result.correctedText,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 17.sp,
+                                lineHeight = 26.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    } else if (result.hasContextualChanges) {
+                        Text(
+                            text = "Context-aware recognition",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                        Text(
+                            text = result.contextualText,
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 fontSize = 17.sp,
                                 lineHeight = 26.sp,
@@ -471,6 +653,18 @@ private fun RecognizedTextTab(
 
         ConfidenceCard(result = result, isBusy = isBusy)
 
+        val reviewable = result?.reviewableTokens.orEmpty()
+        if (reviewable.isNotEmpty()) {
+            OcrActionButton(
+                icon = Icons.Filled.Info,
+                label = "Review ${reviewable.size} recognition notes",
+                enabled = true,
+                onClick = onReview,
+                modifier = Modifier.fillMaxWidth(),
+                horizontal = true,
+            )
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -504,12 +698,124 @@ private fun RecognizedTextTab(
 }
 
 @Composable
+private fun RecognitionModelCard(
+    uiState: RecognitionUiState,
+    result: OcrResultRecord?,
+    isBusy: Boolean,
+    onSelectEngine: (RecognitionEngine) -> Unit,
+    onRecognize: () -> Unit,
+    onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val engine = uiState.engine
+    val model = uiState.handwritingModel
+    val manifest = model.manifest
+    val sizeMb = manifest?.sizeMb ?: DEFAULT_HANDWRITING_MODEL_SIZE_MB
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Recognition model",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            PillSegmentedControl(
+                options = listOf("Printed", "Handwriting"),
+                selectedIndex = if (engine == RecognitionEngine.HANDWRITING) 1 else 0,
+                onSelect = { index ->
+                    onSelectEngine(
+                        if (index == 1) RecognitionEngine.HANDWRITING else RecognitionEngine.PRINTED,
+                    )
+                },
+            )
+            if (engine == RecognitionEngine.PRINTED) {
+                Text(
+                    text = "Bundled on-device ML Kit Text Recognition v2 (Latin). Works offline for printed text.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (result != null && result.engine.contains(TROCR_ENGINE_MARKER, ignoreCase = true)) {
+                    Text(
+                        text = "The current result was produced by the TrOCR handwriting model.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = onRecognize, enabled = !isBusy) {
+                        Text("Recognize again with Printed OCR")
+                    }
+                }
+            } else {
+                when {
+                    model.isDownloading -> {
+                        val progress = model.progressPercent
+                        Text(
+                            text = if (progress != null) {
+                                "Downloading handwriting model… $progress%"
+                            } else {
+                                "Downloading handwriting model…"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = onCancelDownload) { Text("Cancel download") }
+                    }
+                    model.availability == ModelAvailability.READY -> {
+                        Text(
+                            text = "${manifest?.displayName ?: "TrOCR Small Handwritten"} · installed and checksum verified. Decodes detected line crops on-device.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                            TextButton(onClick = onRemove, enabled = !isBusy) {
+                                Text("Remove model")
+                            }
+                            if (result != null &&
+                                !result.engine.contains(TROCR_ENGINE_MARKER, ignoreCase = true)
+                            ) {
+                                TextButton(onClick = onRecognize, enabled = !isBusy) {
+                                    Text("Recognize again with TrOCR")
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        Text(
+                            text = if (model.availability == ModelAvailability.INVALID) {
+                                "The installed handwriting model is incomplete or failed verification. Download it again ($sizeMb MB)."
+                            } else {
+                                "Optional handwriting model ($sizeMb MB). Printed ML Kit is used until it is downloaded; no network is needed after installation."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = onDownload, enabled = !isBusy) {
+                            Text("Download handwriting model ($sizeMb MB)")
+                        }
+                    }
+                }
+                Text(
+                    text = "TrOCR reads detected line crops one by one. If the model is missing or fails, INKREST falls back to printed ML Kit and labels the result.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ConfidenceCard(
     result: OcrResultRecord?,
     isBusy: Boolean,
 ) {
     val hasReliableText = result != null && result.lines.isNotEmpty() && result.machineText.isNotBlank()
     val confidence = result?.meanConfidence
+    val isHandwritingModel = result?.engine?.contains(TROCR_ENGINE_MARKER, ignoreCase = true) == true
     val (label, detail, cardColor, accent) = when {
         result == null && isBusy -> Quadruple(
             "Checking Confidence",
@@ -531,22 +837,28 @@ private fun ConfidenceCard(
         )
         else -> {
             val pct = (confidence.coerceIn(0f, 1f) * 100f).roundToInt()
+            val metricName = if (isHandwritingModel) "Token confidence" else "Accuracy"
+            val detailText = if (result?.hasContextualChanges == true) {
+                "$pct% $metricName · Context-assisted"
+            } else {
+                "$pct% $metricName"
+            }
             when {
                 pct >= 85 -> Quadruple(
                     "High Confidence",
-                    "$pct% Accuracy",
+                    detailText,
                     InkConfidenceCard,
                     InkConfidenceGreen,
                 )
                 pct >= 65 -> Quadruple(
                     "Medium Confidence",
-                    "$pct% Accuracy",
+                    detailText,
                     Color(0xFFFFF1D6),
                     Color(0xFFC07A12),
                 )
                 else -> Quadruple(
                     "Low Confidence",
-                    "$pct% Accuracy",
+                    detailText,
                     Color(0xFFFFE4E0),
                     Color(0xFFC0483D),
                 )
@@ -732,6 +1044,13 @@ private fun OriginalImageTab(
             }
         }
 
+        Text(
+            text = "Active recognizer: ${recognitionEngineChoiceLabel(uiState.engine)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -913,5 +1232,21 @@ private fun candidateLabel(variant: RecoveryVariant?): String = when (variant) {
     RecoveryVariant.INK_ENHANCED -> "Ink Enhance"
     RecoveryVariant.PENCIL_ENHANCED -> "Pencil"
 }
+
+private fun recognitionEngineChoiceLabel(engine: RecognitionEngine): String = when (engine) {
+    RecognitionEngine.HANDWRITING -> "Handwriting (TrOCR)"
+    RecognitionEngine.PRINTED -> "Printed (ML Kit)"
+}
+
+private fun recognitionEngineProvenance(engine: String): String = when {
+    engine.contains(TROCR_ENGINE_MARKER, ignoreCase = true) ->
+        "Handwriting model · TrOCR Small Handwritten"
+    engine.contains("mlkit", ignoreCase = true) ->
+        "Printed OCR · ML Kit Text Recognition v2"
+    else -> engine
+}
+
+private const val TROCR_ENGINE_MARKER = "trocr"
+private const val DEFAULT_HANDWRITING_MODEL_SIZE_MB = 61
 
 private const val OCR_PREVIEW_MAX_DIMENSION = 1400

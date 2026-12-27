@@ -125,6 +125,12 @@
     <string name="ocr_no_result_yet">No text has been recognized for this image yet.</string>
     <string name="ocr_corrected_tag">Correction saved</string>
     <string name="ocr_original_source">Original image source</string>
+    <string name="ocr_handwriting_fallback_not_installed">Handwriting model is not installed. Printed OCR (ML Kit) was used instead.</string>
+    <string name="ocr_handwriting_fallback_failed">Handwriting model could not run. Printed OCR (ML Kit) was used instead.</string>
+    <string name="ocr_handwriting_download_failed">The handwriting model could not be downloaded or verified. Check your connection and try again.</string>
+    <string name="ocr_handwriting_download_complete">Handwriting model downloaded and checksum verified.</string>
+    <string name="ocr_handwriting_download_cancelled">Handwriting model download cancelled.</string>
+    <string name="ocr_handwriting_model_removed">Handwriting model removed.</string>
     <string name="advanced_title">Advanced Enhancement</string>
     <string name="advanced_chip">Advanced</string>
     <string name="advanced_intro">Advanced Enhancement uses a neural restoration model when installed. Results are clearly labeled, checked for artefacts, and replaced with faithful recovery if anything looks wrong.</string>

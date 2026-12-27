@@ -1,0 +1,31 @@
+{
+  "id": "trocr_small_handwritten",
+  "displayName": "TrOCR Small Handwritten",
+  "version": "1.0.0-onnx-quantized",
+  "task": "Handwritten line text recognition (English/Latin script)",
+  "license": "MIT",
+  "attribution": "TrOCR: Transformer-based Optical Character Recognition with Pre-trained Models, by Minghao Li et al. (Microsoft Research), MIT licence. ONNX quantized conversion by Xenova.",
+  "sourceUrl": "https://huggingface.co/Xenova/trocr-small-handwritten",
+  "tokenizerAsset": "models/trocr/tokenizer.json",
+  "inputWidth": 384,
+  "inputHeight": 384,
+  "decoderStartTokenId": 2,
+  "eosTokenId": 2,
+  "maxTokens": 64,
+  "files": [
+    {
+      "role": "encoder",
+      "url": "https://huggingface.co/Xenova/trocr-small-handwritten/resolve/main/onnx/encoder_model_quantized.onnx",
+      "fileName": "trocr_small_handwritten_encoder_quantized.onnx",
+      "sha256": "2f29edbd925f8a49c9c7d1349895f960cf09d2efdc76fe23f957048d476e0d03",
+      "sizeBytes": 23082942
+    },
+    {
+      "role": "decoder",
+      "url": "https://huggingface.co/Xenova/trocr-small-handwritten/resolve/main/onnx/decoder_model_quantized.onnx",
+      "fileName": "trocr_small_handwritten_decoder_quantized.onnx",
+      "sha256": "40166e4f975b3cecd24bb422db80eb06912777c8e8a56ab44f6bd771ec5df553",
+      "sizeBytes": 40159904
+    }
+  ]
+}
