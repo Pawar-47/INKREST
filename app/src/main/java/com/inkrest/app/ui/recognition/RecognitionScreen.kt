@@ -84,8 +84,6 @@ import com.inkrest.app.ui.components.InkrestTopBar
 import com.inkrest.app.ui.components.PillSegmentedControl
 import com.inkrest.app.ui.theme.InkConfidenceCard
 import com.inkrest.app.ui.theme.InkConfidenceGreen
-import com.inkrest.app.ui.theme.InkNavy
-import com.inkrest.app.ui.theme.InkTextSecondary
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -169,7 +167,7 @@ fun RecognitionScreen(
                         Text(
                             text = stringResource(R.string.document_missing),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = InkTextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -302,7 +300,7 @@ private fun RecognitionContent(
                     Text(
                         text = "Machine output is kept separately from your edits.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = InkTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             },
@@ -371,7 +369,7 @@ private fun RecognizedTextTab(
                     Text(
                         text = "Recognizing text…",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = InkTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
@@ -382,7 +380,7 @@ private fun RecognizedTextTab(
                     Text(
                         text = "No text has been recognized for this image yet.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = InkTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     GlassCard(
                         shape = RoundedCornerShape(18.dp),
@@ -393,7 +391,7 @@ private fun RecognizedTextTab(
                         Text(
                             text = "Recognize Text",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = InkNavy,
+                            color = MaterialTheme.colorScheme.onBackground,
                         )
                     }
                 }
@@ -408,13 +406,13 @@ private fun RecognizedTextTab(
                             lineHeight = 24.sp,
                             fontWeight = FontWeight.Medium,
                         ),
-                        color = InkNavy,
+                        color = MaterialTheme.colorScheme.onBackground,
                     )
                     if (result.machineText.isNotBlank()) {
                         Text(
                             text = result.machineText,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = InkTextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Text(
@@ -443,7 +441,7 @@ private fun RecognizedTextTab(
                                 lineHeight = 26.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
-                            color = InkNavy,
+                            color = MaterialTheme.colorScheme.onBackground,
                         )
                     } else {
                         result.lines.forEachIndexed { index, line ->
@@ -457,7 +455,7 @@ private fun RecognizedTextTab(
                                         lineHeight = 26.sp,
                                         fontWeight = FontWeight.Medium,
                                     ),
-                                    color = InkNavy,
+                                    color = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
@@ -592,7 +590,7 @@ private fun ConfidenceCard(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 14.5.sp,
                     ),
-                    color = InkNavy,
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
                     text = detail,
@@ -638,7 +636,7 @@ private fun OcrActionButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = InkNavy.copy(alpha = if (enabled) 0.9f else 0.4f),
+                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 0.9f else 0.4f),
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(modifier = Modifier.size(8.dp))
@@ -648,7 +646,7 @@ private fun OcrActionButton(
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                     ),
-                    color = InkNavy.copy(alpha = if (enabled) 0.95f else 0.4f),
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 0.95f else 0.4f),
                 )
             }
         } else {
@@ -660,7 +658,7 @@ private fun OcrActionButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = InkNavy.copy(alpha = if (enabled) 0.9f else 0.4f),
+                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 0.9f else 0.4f),
                     modifier = Modifier.size(23.dp),
                 )
                 Spacer(modifier = Modifier.height(5.dp))
@@ -670,7 +668,7 @@ private fun OcrActionButton(
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.5.sp,
                     ),
-                    color = InkNavy.copy(alpha = if (enabled) 0.95f else 0.4f),
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 0.95f else 0.4f),
                 )
             }
         }
@@ -728,7 +726,7 @@ private fun OriginalImageTab(
                     Text(
                         text = stringResource(R.string.image_unavailable),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = InkTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -808,7 +806,7 @@ private fun TinyActionPill(
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.5.sp,
                 ),
-                color = InkNavy.copy(alpha = if (enabled) 0.95f else 0.45f),
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 0.95f else 0.45f),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -853,7 +851,7 @@ private fun SourceImageWithBoxes(
             previewBitmap == null -> Text(
                 text = stringResource(R.string.image_unavailable),
                 style = MaterialTheme.typography.bodyMedium,
-                color = InkTextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> {
                 val aspectRatio = previewBitmap.width.toFloat() / previewBitmap.height.toFloat()

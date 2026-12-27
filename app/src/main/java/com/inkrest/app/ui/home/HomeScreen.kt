@@ -65,8 +65,6 @@ import com.inkrest.app.domain.DocumentRecord
 import com.inkrest.app.ui.components.GlassCard
 import com.inkrest.app.ui.components.InkrestAppIcon
 import com.inkrest.app.ui.components.InkrestBackground
-import com.inkrest.app.ui.theme.InkNavy
-import com.inkrest.app.ui.theme.InkTextSecondary
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -127,7 +125,7 @@ fun HomeScreen(
                     fontSize = 27.sp,
                     letterSpacing = 1.4.sp,
                 ),
-                color = InkNavy,
+                color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
                 text = "Recover. Read. Remember.",
@@ -135,7 +133,7 @@ fun HomeScreen(
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.5.sp,
                 ),
-                color = InkNavy,
+                color = MaterialTheme.colorScheme.onBackground,
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -145,7 +143,7 @@ fun HomeScreen(
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
                 ),
-                color = InkTextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
@@ -222,7 +220,7 @@ fun HomeScreen(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp,
                     ),
-                    color = InkNavy,
+                    color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f),
                 )
                 Row(
@@ -262,7 +260,7 @@ fun HomeScreen(
                     Text(
                         text = "No documents yet. Capture or import a page to begin.",
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = InkTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             } else {
@@ -307,7 +305,7 @@ fun HomeScreen(
                         Text(
                             text = "Working on your page…",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = InkNavy,
+                            color = MaterialTheme.colorScheme.onBackground,
                         )
                     }
                 }
@@ -339,7 +337,7 @@ private fun HomeActionTile(
             Icon(
                 imageVector = icon,
                 contentDescription = label.replace("\n", " "),
-                tint = InkNavy.copy(alpha = if (enabled) 0.9f else 0.45f),
+                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 0.9f else 0.45f),
                 modifier = Modifier.size(29.dp),
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -350,7 +348,7 @@ private fun HomeActionTile(
                     fontSize = 12.sp,
                     lineHeight = 15.sp,
                 ),
-                color = InkNavy.copy(alpha = if (enabled) 1f else 0.45f),
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 1f else 0.45f),
                 textAlign = TextAlign.Center,
             )
         }
@@ -391,7 +389,7 @@ private fun RecentDocumentCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                     ),
-                    color = InkNavy,
+                    color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -399,7 +397,7 @@ private fun RecentDocumentCard(
                 Text(
                     text = formatHomeDate(document.importedAt),
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                    color = InkTextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Icon(

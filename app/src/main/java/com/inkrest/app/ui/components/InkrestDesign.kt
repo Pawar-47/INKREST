@@ -61,8 +61,6 @@ import com.inkrest.app.ui.theme.InkBlueMid
 import com.inkrest.app.ui.theme.InkGoldDeep
 import com.inkrest.app.ui.theme.InkGoldLight
 import com.inkrest.app.ui.theme.InkGoldMid
-import com.inkrest.app.ui.theme.InkNavy
-import com.inkrest.app.ui.theme.InkTextSecondary
 
 enum class BottomTab {
     HOME,
@@ -444,13 +442,13 @@ private fun BottomBarItem(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (selected) Color.White else InkTextSecondary,
+            tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(22.dp),
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = if (selected) Color.White else InkTextSecondary,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -559,7 +557,7 @@ fun OptionRow(
             Text(
                 text = value,
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                color = InkTextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 text = "›",
@@ -629,7 +627,7 @@ fun CircleIconBadge(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = InkNavy,
+            tint = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.size(size * 0.48f),
         )
     }

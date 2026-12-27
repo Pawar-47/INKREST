@@ -51,8 +51,6 @@ import com.inkrest.app.ui.components.GlassCard
 import com.inkrest.app.ui.components.InkrestBackground
 import com.inkrest.app.ui.components.OptionRow
 import com.inkrest.app.ui.components.ScreenTitle
-import com.inkrest.app.ui.theme.InkNavy
-import com.inkrest.app.ui.theme.InkTextSecondary
 
 private data class SettingDialogState(
     val title: String,
@@ -212,7 +210,7 @@ fun SettingsScreen() {
                     value = uiState.query,
                     onValueChange = viewModel::setQuery,
                     placeholder = {
-                        Text("Search settings", color = InkTextSecondary.copy(alpha = 0.7f))
+                        Text("Search settings", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(50),
@@ -221,8 +219,8 @@ fun SettingsScreen() {
                         unfocusedBorderColor = Color.White.copy(alpha = 0.85f),
                         focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                        focusedTextColor = InkNavy,
-                        unfocusedTextColor = InkNavy,
+                        focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
                         cursorColor = MaterialTheme.colorScheme.primary,
                     ),
                     modifier = Modifier
@@ -330,7 +328,7 @@ private fun SettingsSection(
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 14.sp,
             ),
-            color = InkNavy,
+            color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
         )
         GlassCard(
@@ -366,12 +364,12 @@ private fun OcrSwitchRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = InkNavy,
+                color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = InkTextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Switch(

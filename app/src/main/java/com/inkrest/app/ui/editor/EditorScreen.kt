@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.ChangeHistory
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Refresh
@@ -99,8 +100,6 @@ import com.inkrest.app.ui.components.InkrestBackground
 import com.inkrest.app.ui.components.InkrestTopBar
 import com.inkrest.app.ui.components.OptionRow
 import com.inkrest.app.ui.components.PillSegmentedControl
-import com.inkrest.app.ui.theme.InkNavy
-import com.inkrest.app.ui.theme.InkTextSecondary
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -206,7 +205,7 @@ fun EditorScreen(
                         Text(
                             text = stringResource(R.string.document_missing),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = InkTextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -402,7 +401,7 @@ private fun EditorContent(
                     Text(
                         text = stringResource(R.string.image_unavailable),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = InkTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
@@ -437,7 +436,7 @@ private fun EditorContent(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 16.5.sp,
                         ),
-                        color = InkNavy,
+                        color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(
@@ -455,9 +454,9 @@ private fun EditorContent(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = "Reset adjustments",
                             tint = if (hasControls && uiState.controls != RecoveryControls.Default) {
-                                InkNavy
+                                MaterialTheme.colorScheme.onBackground
                             } else {
-                                InkTextSecondary.copy(alpha = 0.4f)
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                             },
                             modifier = Modifier.size(21.dp),
                         )
@@ -500,7 +499,7 @@ private fun EditorContent(
                     onValueChangeFinished = onControlsFinished,
                 )
                 EnhancementSlider(
-                    icon = Icons.Filled.AutoFixHigh,
+                    icon = Icons.Filled.ChangeHistory,
                     label = "Sharpness",
                     value = controls.sharpness,
                     onValueChange = { value ->
@@ -678,7 +677,7 @@ private fun EnhancementSlider(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = InkNavy.copy(alpha = 0.85f),
+                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f),
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -693,7 +692,7 @@ private fun EnhancementSlider(
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.5.sp,
                     ),
-                    color = InkNavy,
+                    color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
@@ -702,7 +701,7 @@ private fun EnhancementSlider(
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
                     ),
-                    color = InkTextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Slider(
@@ -776,7 +775,7 @@ private fun PresetTile(
             color = if (selected) {
                 MaterialTheme.colorScheme.primary
             } else {
-                InkNavy.copy(alpha = if (enabled) 0.9f else 0.45f)
+                MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 0.9f else 0.45f)
             },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -922,13 +921,13 @@ private fun SplitCompareViewer(
                         Icon(
                             imageVector = Icons.Filled.ChevronLeft,
                             contentDescription = null,
-                            tint = InkNavy,
+                            tint = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.size(15.dp),
                         )
                         Icon(
                             imageVector = Icons.Filled.ChevronRight,
                             contentDescription = null,
-                            tint = InkNavy,
+                            tint = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.size(15.dp),
                         )
                     }
@@ -987,7 +986,7 @@ private fun VersionHistoryDialog(
                             Text(
                                 text = "${formatVersionTime(version.createdAt)} · $settingsLabel",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = InkTextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }

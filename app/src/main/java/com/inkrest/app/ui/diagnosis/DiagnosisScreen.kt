@@ -67,8 +67,6 @@ import com.inkrest.app.ui.components.InkrestGradientButton
 import com.inkrest.app.ui.components.InkrestTopBar
 import com.inkrest.app.ui.theme.InkConfidenceCard
 import com.inkrest.app.ui.theme.InkConfidenceGreen
-import com.inkrest.app.ui.theme.InkNavy
-import com.inkrest.app.ui.theme.InkTextSecondary
 
 @Composable
 fun DiagnosisScreen(
@@ -131,7 +129,7 @@ fun DiagnosisScreen(
                         Text(
                             text = androidx.compose.ui.res.stringResource(R.string.document_missing),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = InkTextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -213,7 +211,7 @@ fun DiagnosisScreen(
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 14.5.sp,
                                         ),
-                                        color = InkNavy,
+                                        color = MaterialTheme.colorScheme.onBackground,
                                     )
                                     Text(
                                         text = diagnosisHeadline(document.diagnosis),
@@ -221,7 +219,7 @@ fun DiagnosisScreen(
                                             fontWeight = FontWeight.Medium,
                                             fontSize = 11.5.sp,
                                         ),
-                                        color = InkTextSecondary,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -235,7 +233,7 @@ fun DiagnosisScreen(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 17.sp,
                             ),
-                            color = InkNavy,
+                            color = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.padding(start = 4.dp, top = 2.dp),
                         )
 
@@ -310,39 +308,39 @@ fun DiagnosisScreen(
                         Text(
                             text = doc.title,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = InkNavy,
+                            color = MaterialTheme.colorScheme.onBackground,
                         )
                         Text(
                             text = "${doc.width} × ${doc.height} px",
                             style = MaterialTheme.typography.bodySmall,
-                            color = InkTextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     if (diagnosis == null) {
                         Text(
                             text = "This page could not be analysed. You can still recover it manually.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = InkTextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else if (diagnosis.conditions.isEmpty()) {
                         Text(
                             text = "No strong degradation was detected. A balanced cleanup is recommended.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = InkTextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
                         diagnosis.conditions.forEach { detected ->
                             Text(
                                 text = "• ${conditionTitle(detected.condition)} — ${detected.confidence.name.lowercase()}, ${detected.severity.name.lowercase()}",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = InkNavy,
+                                color = MaterialTheme.colorScheme.onBackground,
                             )
                         }
                         if (diagnosis.reliability == DiagnosisReliability.LIMITED) {
                             Text(
                                 text = "Analysis confidence is limited for this image.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = InkTextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -422,7 +420,7 @@ private fun RecoveryModeCard(
                     tint = if (selected) {
                         MaterialTheme.colorScheme.primary
                     } else {
-                        InkNavy.copy(alpha = 0.75f)
+                        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f)
                     },
                     modifier = Modifier.size(28.dp),
                 )
@@ -434,7 +432,7 @@ private fun RecoveryModeCard(
                         fontSize = 13.sp,
                         lineHeight = 16.sp,
                     ),
-                    color = InkNavy,
+                    color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
@@ -445,7 +443,7 @@ private fun RecoveryModeCard(
                         lineHeight = 13.sp,
                         fontWeight = FontWeight.Medium,
                     ),
-                    color = InkTextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
             }

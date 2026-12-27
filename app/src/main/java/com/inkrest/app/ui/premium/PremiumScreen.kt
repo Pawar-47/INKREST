@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,9 +36,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -133,12 +135,7 @@ fun PremiumScreen(
                 shadowElevation = 10.dp,
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.WorkspacePremium,
-                        contentDescription = "Premium crown",
-                        tint = InkGoldLight,
-                        modifier = Modifier.size(54.dp),
-                    )
+                    CrownIcon(modifier = Modifier.size(62.dp))
                 }
             }
             Spacer(modifier = Modifier.height(24.dp))
@@ -249,6 +246,41 @@ fun PremiumScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun CrownIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val crown = Path().apply {
+            moveTo(w * 0.12f, h * 0.74f)
+            lineTo(w * 0.06f, h * 0.30f)
+            lineTo(w * 0.32f, h * 0.52f)
+            lineTo(w * 0.50f, h * 0.16f)
+            lineTo(w * 0.68f, h * 0.52f)
+            lineTo(w * 0.94f, h * 0.30f)
+            lineTo(w * 0.88f, h * 0.74f)
+            close()
+        }
+        drawPath(
+            path = crown,
+            brush = Brush.verticalGradient(
+                colors = listOf(InkGoldLight, InkGoldMid, InkGoldDeep),
+                startY = h * 0.12f,
+                endY = h * 0.8f,
+            ),
+        )
+        drawRoundRect(
+            color = InkGoldMid,
+            topLeft = Offset(w * 0.15f, h * 0.78f),
+            size = Size(w * 0.70f, h * 0.12f),
+            cornerRadius = CornerRadius(w * 0.05f, h * 0.05f),
+        )
+        drawCircle(InkGoldLight, radius = w * 0.05f, center = Offset(w * 0.06f, h * 0.28f))
+        drawCircle(InkGoldLight, radius = w * 0.06f, center = Offset(w * 0.50f, h * 0.12f))
+        drawCircle(InkGoldLight, radius = w * 0.05f, center = Offset(w * 0.94f, h * 0.28f))
     }
 }
 

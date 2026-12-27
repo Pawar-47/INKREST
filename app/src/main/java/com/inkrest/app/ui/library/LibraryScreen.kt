@@ -68,8 +68,6 @@ import com.inkrest.app.ui.components.ScreenTitle
 import com.inkrest.app.ui.theme.InkBlueDeep
 import com.inkrest.app.ui.theme.InkBlueLight
 import com.inkrest.app.ui.theme.InkBlueMid
-import com.inkrest.app.ui.theme.InkNavy
-import com.inkrest.app.ui.theme.InkTextSecondary
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -176,7 +174,7 @@ fun LibraryScreen(
                         placeholder = {
                             Text(
                                 text = "Search documents",
-                                color = InkTextSecondary.copy(alpha = 0.7f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             )
                         },
                         singleLine = true,
@@ -186,8 +184,8 @@ fun LibraryScreen(
                             unfocusedBorderColor = Color.White.copy(alpha = 0.85f),
                             focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
                             unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                            focusedTextColor = InkNavy,
-                            unfocusedTextColor = InkNavy,
+                            focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
                             cursorColor = MaterialTheme.colorScheme.primary,
                         ),
                         modifier = Modifier
@@ -242,7 +240,7 @@ fun LibraryScreen(
                                 "No documents match this view."
                             },
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = InkTextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 } else {
@@ -357,14 +355,14 @@ private fun LibraryCard(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 12.5.sp,
                         ),
-                        color = InkNavy,
+                        color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = formatLibraryDate(document.importedAt),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
-                        color = InkTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                 }

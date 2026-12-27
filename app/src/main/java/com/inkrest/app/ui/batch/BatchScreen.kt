@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -50,6 +51,7 @@ import coil.compose.AsyncImage
 import com.inkrest.app.InkrestApplication
 import com.inkrest.app.R
 import com.inkrest.app.domain.DocumentRecord
+import com.inkrest.app.ui.components.InkrestBackground
 import com.inkrest.app.ui.components.InkrestTopBar
 
 @Composable
@@ -100,17 +102,18 @@ fun BatchScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            InkrestTopBar(
-                title = stringResource(R.string.pdf_pages_title),
-                onBack = onBack,
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { innerPadding ->
+    InkrestBackground {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            topBar = {
+                InkrestTopBar(
+                    title = stringResource(R.string.pdf_pages_title),
+                    onBack = onBack,
+                )
+            },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+        ) { innerPadding ->
         when {
             !uiState.loaded -> Box(
                 modifier = Modifier
@@ -180,6 +183,7 @@ fun BatchScreen(
                     )
                 }
             }
+        }
         }
     }
 }

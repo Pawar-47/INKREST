@@ -50,8 +50,6 @@ import com.inkrest.app.ui.components.GlassCard
 import com.inkrest.app.ui.components.InkrestAppIcon
 import com.inkrest.app.ui.components.InkrestBackground
 import com.inkrest.app.ui.components.OptionRow
-import com.inkrest.app.ui.theme.InkNavy
-import com.inkrest.app.ui.theme.InkTextSecondary
 
 private enum class AboutDialog {
     PRIVACY,
@@ -92,7 +90,7 @@ fun AboutScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = InkNavy,
+                        tint = MaterialTheme.colorScheme.onBackground,
                     )
                 }
                 Text(
@@ -101,7 +99,7 @@ fun AboutScreen(
                         fontWeight = FontWeight.Bold,
                         fontSize = 19.sp,
                     ),
-                    color = InkNavy,
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
             }
 
@@ -115,12 +113,12 @@ fun AboutScreen(
                     fontSize = 22.sp,
                     letterSpacing = 1.2.sp,
                 ),
-                color = InkNavy,
+                color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
                 text = "Version 1.0.0",
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                color = InkTextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(14.dp))
             Text(
@@ -129,7 +127,7 @@ fun AboutScreen(
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.5.sp,
                 ),
-                color = InkNavy,
+                color = MaterialTheme.colorScheme.onBackground,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -139,7 +137,7 @@ fun AboutScreen(
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
                 ),
-                color = InkTextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(22.dp))

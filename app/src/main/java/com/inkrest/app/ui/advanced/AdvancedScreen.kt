@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -61,6 +62,7 @@ import com.inkrest.app.engine.advanced.AdvancedFallbackReason
 import com.inkrest.app.engine.advanced.AdvancedResultKind
 import com.inkrest.app.engine.advanced.ArtifactFinding
 import com.inkrest.app.image.BitmapDecoder
+import com.inkrest.app.ui.components.InkrestBackground
 import com.inkrest.app.ui.components.InkrestTopBar
 import com.inkrest.app.ui.components.VariantChoiceChip
 import com.inkrest.app.ui.components.recoveryVariantLabel
@@ -124,35 +126,36 @@ fun AdvancedScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            InkrestTopBar(
-                title = stringResource(R.string.advanced_title),
-                onBack = onBack,
-                actions = {
-                    IconButton(
-                        onClick = viewModel::exportSelected,
-                        enabled = uiState.selectedResult != null && !uiState.isExporting,
-                    ) {
-                        if (uiState.isExporting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Share,
-                                contentDescription = stringResource(R.string.share_image),
-                            )
+    InkrestBackground {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            topBar = {
+                InkrestTopBar(
+                    title = stringResource(R.string.advanced_title),
+                    onBack = onBack,
+                    actions = {
+                        IconButton(
+                            onClick = viewModel::exportSelected,
+                            enabled = uiState.selectedResult != null && !uiState.isExporting,
+                        ) {
+                            if (uiState.isExporting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Share,
+                                    contentDescription = stringResource(R.string.share_image),
+                                )
+                            }
                         }
-                    }
-                },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { innerPadding ->
+                    },
+                )
+            },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+        ) { innerPadding ->
         val document = uiState.document
         when {
             !uiState.loaded -> Box(
@@ -199,6 +202,7 @@ fun AdvancedScreen(
                     .fillMaxSize()
                     .padding(innerPadding),
             )
+        }
         }
     }
 }
