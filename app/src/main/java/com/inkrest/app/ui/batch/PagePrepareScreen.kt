@@ -29,8 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -158,15 +159,13 @@ private fun PagePrepareContent(
     val rotation = uiState.rotationQuarterTurns
     val crop = uiState.crop
     val previewKey = "$sourceVersionKey:$rotation:$crop"
-    val previewLoad by produceState<PreparePreview>(
-        initialValue = PreparePreview(),
-        key1 = previewKey,
-    ) {
-        value = PreparePreview()
+    var previewLoad by remember(previewKey) { mutableStateOf(PreparePreview()) }
+    LaunchedEffect(previewKey) {
+        previewLoad = PreparePreview()
         val bitmap = withContext(Dispatchers.IO) {
             buildAdjustedPreview(sourceFile, rotation, crop)
         }
-        value = PreparePreview(bitmap, done = true)
+        previewLoad = PreparePreview(bitmap, done = true)
     }
 
     Column(

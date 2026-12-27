@@ -40,7 +40,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -464,11 +463,9 @@ private fun SourceImageWithRegions(
     highlightedLine: Int,
     contentDescription: String,
 ) {
-    val previewLoad by produceState<OcrPreviewLoad>(
-        initialValue = OcrPreviewLoad(),
-        key1 = file.absolutePath,
-    ) {
-        value = OcrPreviewLoad()
+    var previewLoad by remember(file.absolutePath) { mutableStateOf(OcrPreviewLoad()) }
+    LaunchedEffect(file.absolutePath) {
+        previewLoad = OcrPreviewLoad()
         val bitmap = withContext(Dispatchers.IO) {
             if (file.exists()) {
                 BitmapDecoder.decodeOriented(file, OCR_PREVIEW_MAX_DIMENSION)?.asImageBitmap()
@@ -476,7 +473,7 @@ private fun SourceImageWithRegions(
                 null
             }
         }
-        value = OcrPreviewLoad(bitmap = bitmap, done = true)
+        previewLoad = OcrPreviewLoad(bitmap = bitmap, done = true)
     }
 
     Surface(

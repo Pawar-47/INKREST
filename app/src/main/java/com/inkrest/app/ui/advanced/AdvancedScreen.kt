@@ -36,8 +36,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -491,11 +492,9 @@ private fun AdvancedResultCard(
     onShowOriginal: (Boolean) -> Unit,
 ) {
     val previewFile = if (showOriginal) originalFile else result.file
-    val previewLoad by produceState<AdvancedPreviewLoad>(
-        initialValue = AdvancedPreviewLoad(),
-        key1 = previewFile.absolutePath,
-    ) {
-        value = AdvancedPreviewLoad()
+    var previewLoad by remember(previewFile.absolutePath) { mutableStateOf(AdvancedPreviewLoad()) }
+    LaunchedEffect(previewFile.absolutePath) {
+        previewLoad = AdvancedPreviewLoad()
         val bitmap = withContext(Dispatchers.IO) {
             if (previewFile.exists()) {
                 BitmapDecoder.decodeOriented(previewFile, ADVANCED_PREVIEW_MAX_DIMENSION)
@@ -504,7 +503,7 @@ private fun AdvancedResultCard(
                 null
             }
         }
-        value = AdvancedPreviewLoad(bitmap = bitmap, done = true)
+        previewLoad = AdvancedPreviewLoad(bitmap = bitmap, done = true)
     }
 
     Surface(

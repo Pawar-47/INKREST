@@ -55,7 +55,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -288,23 +287,19 @@ private fun EditorContent(
         else -> "saved:${uiState.selectedVersionKey}"
     }
 
-    val originalLoad by produceState<PreviewLoad>(
-        initialValue = PreviewLoad(),
-        key1 = document.id,
-    ) {
-        value = PreviewLoad()
+    var originalLoad by remember(document.id) { mutableStateOf(PreviewLoad()) }
+    LaunchedEffect(document.id) {
+        originalLoad = PreviewLoad()
         val bitmap = withContext(Dispatchers.IO) {
             BitmapDecoder.decodeOriented(document.originalFile, PREVIEW_MAX_DIMENSION)
                 ?.asImageBitmap()
         }
-        value = PreviewLoad(bitmap = bitmap, done = true)
+        originalLoad = PreviewLoad(bitmap = bitmap, done = true)
     }
 
-    val recoveredLoad by produceState<PreviewLoad>(
-        initialValue = PreviewLoad(),
-        key1 = recoveredLoadKey,
-    ) {
-        value = PreviewLoad()
+    var recoveredLoad by remember(recoveredLoadKey) { mutableStateOf(PreviewLoad()) }
+    LaunchedEffect(recoveredLoadKey) {
+        recoveredLoad = PreviewLoad()
         val file = recoveredFile
         val bitmap = if (file == null) {
             null
@@ -318,7 +313,7 @@ private fun EditorContent(
                 }
             }
         }
-        value = PreviewLoad(bitmap = bitmap, done = true)
+        recoveredLoad = PreviewLoad(bitmap = bitmap, done = true)
     }
 
     val waitingForRecovered = editingVariant != null && (
