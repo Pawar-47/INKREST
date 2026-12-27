@@ -18,8 +18,7 @@ class RecoveryBatchWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val batchId = inputData.getString(KEY_BATCH_ID)
-            ?: return Result.failure(IllegalArgumentException("Missing batch id"))
+        val batchId = inputData.getString(KEY_BATCH_ID) ?: return Result.failure()
         val repository = (applicationContext as InkrestApplication)
             .container
             .documentRepository
@@ -53,15 +52,11 @@ class RecoveryBatchWorker(
                     progressData(done = index + 1, total = total, currentPage = pageNumber),
                 )
             }
-            if (failed > 0) {
-                Result.failure(IllegalStateException("$failed page(s) failed to recover"))
-            } else {
-                Result.success()
-            }
+            if (failed > 0) Result.failure() else Result.success()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            Result.failure(error)
+            Result.failure()
         }
     }
 

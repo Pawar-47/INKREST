@@ -8,6 +8,7 @@ import org.opencv.android.Utils
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.MatOfDouble
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 
@@ -28,8 +29,8 @@ class DocumentDiagnosisEngine {
         val normalized = Mat()
         val blurred = Mat()
         val laplacian = Mat()
-        val meanMat = Mat(1, 1, CvType.CV_64F)
-        val stdMat = Mat(1, 1, CvType.CV_64F)
+        val meanMat = MatOfDouble()
+        val stdMat = MatOfDouble()
 
         try {
             Utils.bitmapToMat(working, rgba)
@@ -39,18 +40,18 @@ class DocumentDiagnosisEngine {
             OpenCvBackground.normalize(gray, background, normalized)
 
             Core.meanStdDev(gray, meanMat, stdMat)
-            val grayStd = stdMat.get(0, 0)[0]
+            val grayStd = stdMat.toArray()[0]
 
             Core.meanStdDev(background, meanMat, stdMat)
-            val backgroundMean = meanMat.get(0, 0)[0].coerceAtLeast(1.0)
-            val backgroundStd = stdMat.get(0, 0)[0]
+            val backgroundMean = meanMat.toArray()[0].coerceAtLeast(1.0)
+            val backgroundStd = stdMat.toArray()[0]
             val backgroundVariation = backgroundStd / backgroundMean
             val backgroundMinMax = Core.minMaxLoc(background)
             val backgroundRange = backgroundMinMax.maxVal - backgroundMinMax.minVal
 
             Imgproc.Laplacian(gray, laplacian, CvType.CV_64F)
             Core.meanStdDev(laplacian, meanMat, stdMat)
-            val laplacianStd = stdMat.get(0, 0)[0]
+            val laplacianStd = stdMat.toArray()[0]
             val laplacianVariance = laplacianStd * laplacianStd
 
             Imgproc.GaussianBlur(gray, blurred, Size(0.0, 0.0), 1.2)
