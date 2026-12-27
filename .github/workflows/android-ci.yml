@@ -31,7 +31,18 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build, test and lint
-        run: ./gradlew --no-daemon --stacktrace assembleDebug testDebugUnitTest lintDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          set +e
+          ./gradlew --no-daemon --stacktrace assembleDebug testDebugUnitTest lintDebug 2>&1 | tee gradle-build.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "===== Relevant build errors ====="
+            grep -nE "^e: |Unresolved reference|error:|FAILED|What went wrong|Caused by:" gradle-build.log | head -n 200 || true
+            echo "===== End build errors ====="
+          fi
+          exit "$status"
 
       - name: Upload Android reports
         if: always()
