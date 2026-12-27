@@ -39,7 +39,7 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "===== Relevant build errors ====="
-            grep -nE "^e: |Unresolved reference|error:|FAILED|What went wrong|Caused by:" gradle-build.log | head -n 200 || true
+            grep -nE "^e: |Unresolved reference|error:|Error:|FAILED|What went wrong|Caused by:" gradle-build.log | head -n 200 || true
             echo "===== End build errors ====="
           fi
           exit "$status"
