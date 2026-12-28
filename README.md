@@ -13,10 +13,14 @@ compare, fine-tune, recognize and share.
 - Room library storing document metadata, diagnosis results, recovery versions
   with reproducible processing configurations, OCR results and advanced results.
 - Offline OpenCV faithful-recovery pipeline:
-  - uneven-illumination estimation and flat-field correction;
-  - per-channel analysis to pick the strongest ink channel;
-  - local contrast (CLAHE), edge-preserving denoising and restrained sharpening;
-  - paper whitening and soft adaptive-threshold blending for pencil.
+  - illumination-field paper estimation and flat-field correction (320 px analysis);
+  - edge-preserving bilateral denoising before contrast;
+  - measured Otsu ink/paper anchors and paper-noise-floor coring instead of fixed whitening
+    thresholds or hard binary thresholds;
+  - Natural colour preservation with blended per-channel/scalar paper fields;
+  - Ink Enhanced per-channel minimum ink evidence (blue/black/faint ink) and Pencil Enhanced
+    graphite-specific chroma-suppressed path;
+  - restrained sharpening and chroma noise smoothing.
 - Generated variants: **Natural**, **Ink Enhanced**, **Pencil Enhanced**.
 - Heuristic document diagnosis (faded writing, pencil, uneven lighting, shadows,
   blur and background noise) shown before recovery; the recommended variant and
@@ -42,10 +46,18 @@ compare, fine-tune, recognize and share.
   flagged-token review and "Keep raw OCR".
 - Advanced Enhancement: stronger classical processing plus an optional DocShadow
   SD7K ONNX model (downloaded only on user request, SHA-256 verified, stored in
-  app storage). Model output is reduced to a low-frequency lighting/colour gain
-  map so strokes still come from the source. Results are labeled as
-  model-enhanced or fallback, checked for artifacts, and replaced with faithful
-  recovery when a check fails or the model cannot run.
+  app storage). Model output is reduced to a smooth per-channel paper-field ratio
+  so only illumination/colour correction is transferred and strokes still come from
+  the source. Results are labeled as model-enhanced or fallback and checked with
+  independent stroke-preservation, stroke-precision, ink-area, background-texture and
+  paper-tone metrics; failures replace the result with faithful recovery.
+- Handwriting-aware text-line detection (illumination-flattened Sauvola threshold,
+  ruled-line suppression, component line grouping, two-column order) with a visual
+  debug overlay in Text Recognition → Original Image; used for optional TrOCR line crops
+  with ML Kit printed boxes as fallback.
+- Engineering validation bundle from the Editor menu: original, background-corrected,
+  Natural, Ink, Pencil and latest Advanced preserved as aligned PNGs plus metrics.txt and
+  a shareable side-by-side comparison sheet.
 
 Core recovery and printed OCR are fully offline. The `INTERNET` permission is used only for
 optional model downloads (DocShadow restoration model and TrOCR handwriting model).
@@ -60,10 +72,11 @@ com.inkrest.app
 ├── data/model/      Optional restoration and TrOCR handwriting model manifests/downloaders
 ├── domain/          Document, version, OCR and advanced-result models
 ├── engine/          OpenCV faithful pipeline, diagnosis, tuning and codecs
-├── engine/ocr/      ML Kit adapter, optional TrOCR ONNX engine and tokenizer
+├── engine/ocr/      ML Kit adapter, optional TrOCR ONNX engine, TextLineDetector and tokenizer
 ├── engine/advanced/ DocShadow ONNX engine and advanced restoration pipeline
-├── engine/recognition/ Offline context-aware recognition post-processor
-├── engine/quality/  Recovery and text-quality metrics (CER/WER)
+├── engine/recognition/ Offline context-aware recognition post-processor + visual evidence
+├── engine/quality/  Recovery, detection and text-quality metrics (CER/WER, IoU)
+├── engine/validation/ Side-by-side validation sheet composer
 ├── image/           EXIF-aware bitmap decoding
 └── ui/              theme, home, diagnosis, capture, editor, PDF batch,
                      page prepare, recognition and advanced screens

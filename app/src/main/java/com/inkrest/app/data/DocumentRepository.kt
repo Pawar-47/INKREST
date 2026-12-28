@@ -50,10 +50,16 @@ import com.inkrest.app.engine.ocr.HandwritingRecognitionEngine
 import com.inkrest.app.engine.ocr.OcrCodec
 import com.inkrest.app.engine.ocr.RecognitionEngine
 import com.inkrest.app.engine.ocr.RecognitionOutcome
+import com.inkrest.app.engine.ocr.TextDetectionResult
+import com.inkrest.app.engine.ocr.TextLineDetector
 import com.inkrest.app.engine.ocr.TextRecognitionEngine
+import com.inkrest.app.engine.quality.RecoveryQualityEvaluator
 import com.inkrest.app.engine.recognition.ContextAwareRecognitionEngine
 import com.inkrest.app.engine.recognition.ContextCorrectionCodec
 import com.inkrest.app.engine.recognition.RecognitionLineInput
+import com.inkrest.app.engine.recognition.VisualWordEvidenceExtractor
+import com.inkrest.app.engine.validation.ValidationSheetComposer
+import com.inkrest.app.engine.validation.ValidationTile
 import com.inkrest.app.image.BitmapDecoder
 import java.io.File
 import java.io.FileOutputStream
@@ -65,6 +71,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -108,6 +115,8 @@ class DocumentRepository(
     private val appContext = context.applicationContext
     private val filesDir: File = appContext.filesDir
     private val libraryRoot = File(filesDir, LIBRARY_DIR)
+    private val lineDetector = TextLineDetector()
+    private val visualEvidenceExtractor = VisualWordEvidenceExtractor()
 
     val recentDocuments: Flow<List<DocumentRecord>> =
         dao.observeRecent(RECENT_LIMIT).map { rows -> rows.map { it.toRecord() } }
@@ -189,8 +198,11 @@ class DocumentRepository(
                     }
                 }
                 val result = rawResult
+                val visualEvidence = runCatching {
+                    visualEvidenceExtractor.extract(bitmap, result.lines)
+                }.getOrDefault(emptyList())
                 val contextResult = contextAwareEngine.process(
-                    result.lines.map { line ->
+                    result.lines.mapIndexed { index, line ->
                         RecognitionLineInput(
                             text = line.text,
                             left = line.left,
@@ -198,6 +210,7 @@ class DocumentRepository(
                             right = line.right,
                             bottom = line.bottom,
                             confidence = line.confidence,
+                            visualEvidence = visualEvidence.getOrNull(index),
                         )
                     },
                 )
@@ -241,6 +254,35 @@ class DocumentRepository(
                         fallbackReason = fallbackReason,
                     ),
                 )
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    suspend fun detectCandidateLines(
+        documentId: String,
+        candidateKey: String,
+    ): Result<TextDetectionResult> = withContext(Dispatchers.IO) {
+        try {
+            val row = dao.getDocument(documentId)
+                ?: throw IOException("Document not found")
+            val sourceFile = if (candidateKey == ORIGINAL_SELECTION) {
+                File(filesDir, row.document.originalRelativePath)
+            } else {
+                row.versions.firstOrNull { it.id == candidateKey }
+                    ?.let { File(filesDir, it.relativePath) }
+                    ?: throw IOException("Candidate image not found")
+            }
+            if (!sourceFile.exists()) throw IOException("Candidate image missing")
+            val bitmap = BitmapDecoder.decodeOriented(sourceFile, OCR_MAX_DIMENSION)
+                ?: throw IOException("Could not decode candidate image")
+            try {
+                Result.success(lineDetector.detect(bitmap))
             } finally {
                 if (!bitmap.isRecycled) bitmap.recycle()
             }
@@ -370,6 +412,7 @@ class DocumentRepository(
                     }
                 }
                 val usesModel = outcome.kind == AdvancedResultKind.MODEL_ENHANCED
+                val metrics = outcome.artifact.metrics
                 val entity = AdvancedResultEntity(
                     id = resultId,
                     documentId = documentId,
@@ -381,11 +424,16 @@ class DocumentRepository(
                     modelId = if (usesModel) modelManager.manifest.id else null,
                     modelVersion = if (usesModel) modelManager.manifest.version else null,
                     artifactFinding = outcome.artifact.finding.name,
-                    strokeRetention = outcome.artifact.strokeRetention,
+                    strokeRetention = null,
                     fallbackReason = outcome.fallbackReason.takeIf {
                         it != AdvancedFallbackReason.NONE
                     }?.name,
                     createdAt = System.currentTimeMillis(),
+                    strokePreservation = metrics?.strokePreservation,
+                    strokePrecision = metrics?.strokePrecision,
+                    inkAreaRatio = metrics?.inkAreaRatio,
+                    backgroundTextureChange = metrics?.backgroundTextureChange,
+                    paperLumaStdChange = metrics?.paperLumaStdChange,
                 )
                 dao.insertAdvanced(entity)
                 Result.success(resultId)
@@ -912,6 +960,205 @@ class DocumentRepository(
         }
     }
 
+    suspend fun buildValidationSheet(documentId: String): Result<ShareableImage> =
+        withContext(Dispatchers.IO) {
+            var originalBitmap: Bitmap? = null
+            var backgroundBitmap: Bitmap? = null
+            var recovered: Map<RecoveryVariant, Bitmap>? = null
+            var advancedBitmap: Bitmap? = null
+            try {
+                val row = dao.getDocument(documentId)
+                    ?: throw IOException("Document not found")
+                val tuning = row.diagnosis.firstOrNull()?.toDomain()?.tuning
+                    ?: RecoveryTuning.Default
+                val originalFile = File(filesDir, row.document.originalRelativePath)
+                val original = BitmapDecoder.decodeOriented(originalFile, WORKING_MAX_DIMENSION)
+                    ?: throw IOException("Could not decode source image")
+                originalBitmap = original
+                val background = pipeline.backgroundCorrected(original)
+                backgroundBitmap = background
+                val variants = pipeline.recover(original, tuning)
+                recovered = variants
+
+                val latestAdvanced = runCatching {
+                    dao.observeAdvanced(documentId).first().firstOrNull()
+                }.getOrNull()
+                val advanced = latestAdvanced?.let { entity ->
+                    val file = File(filesDir, entity.relativePath)
+                    if (file.exists()) {
+                        BitmapDecoder.decodeOriented(file, WORKING_MAX_DIMENSION)
+                    } else {
+                        null
+                    }
+                }
+                advancedBitmap = advanced
+
+                val validationDir = File(
+                    File(libraryRoot, documentId),
+                    "validation/${System.currentTimeMillis()}",
+                ).apply { mkdirs() }
+                savePng(original, File(validationDir, "00_original.png"))
+                savePng(background, File(validationDir, "01_background_corrected.png"))
+                val natural = variants[RecoveryVariant.NATURAL]
+                val ink = variants[RecoveryVariant.INK_ENHANCED]
+                val pencil = variants[RecoveryVariant.PENCIL_ENHANCED]
+                natural?.let { savePng(it, File(validationDir, "02_natural.png")) }
+                ink?.let { savePng(it, File(validationDir, "03_ink_enhanced.png")) }
+                pencil?.let { savePng(it, File(validationDir, "04_pencil_enhanced.png")) }
+                advanced?.let { savePng(it, File(validationDir, "05_advanced_neural.png")) }
+
+                val tiles = ArrayList<ValidationTile>()
+                tiles.add(
+                    ValidationTile(
+                        label = "Original",
+                        bitmap = original,
+                        detailLine = "Source image · ${original.width} × ${original.height} px",
+                    ),
+                )
+                tiles.add(
+                    ValidationTile(
+                        label = "Background corrected (shared stage)",
+                        bitmap = background,
+                        detailLine = qualityDetail("vs original", original, background),
+                    ),
+                )
+                natural?.let {
+                    tiles.add(
+                        ValidationTile(
+                            label = "Natural (faithful recovery)",
+                            bitmap = it,
+                            detailLine = qualityDetail("vs background-corrected", background, it),
+                        ),
+                    )
+                }
+                ink?.let {
+                    tiles.add(
+                        ValidationTile(
+                            label = "Ink Enhanced",
+                            bitmap = it,
+                            detailLine = qualityDetail("vs background-corrected", background, it),
+                        ),
+                    )
+                }
+                pencil?.let {
+                    tiles.add(
+                        ValidationTile(
+                            label = "Pencil Enhanced",
+                            bitmap = it,
+                            detailLine = qualityDetail("vs background-corrected", background, it),
+                        ),
+                    )
+                }
+                advanced?.let {
+                    tiles.add(
+                        ValidationTile(
+                            label = "Advanced neural (latest saved result)",
+                            bitmap = it,
+                            detailLine = qualityDetail("vs background-corrected", background, it),
+                        ),
+                    )
+                }
+
+                val report = buildString {
+                    appendLine("INKREST validation bundle")
+                    appendLine("document: ${row.document.title}")
+                    appendLine("date: ${System.currentTimeMillis()}")
+                    appendLine("working size: ${original.width} x ${original.height}")
+                    appendLine("note: image metrics are descriptive, not proof of readability; review the saved PNGs and run OCR benchmarks on verified transcripts.")
+                    tiles.forEach { tile ->
+                        appendLine()
+                        appendLine(tile.label)
+                        tile.detailLine?.let { appendLine(it) }
+                    }
+                }
+                File(validationDir, "metrics.txt").writeText(report, Charsets.UTF_8)
+
+                val sheet = ValidationSheetComposer().compose(tiles)
+                try {
+                    val exportsDir = File(appContext.cacheDir, EXPORTS_DIR).apply { mkdirs() }
+                    val exportFile = File(exportsDir, "${documentId}_validation_sheet.jpg")
+                    FileOutputStream(exportFile).use { output ->
+                        if (!sheet.compress(Bitmap.CompressFormat.JPEG, 92, output)) {
+                            throw IOException("Could not write validation sheet")
+                        }
+                    }
+                    val uri = FileProvider.getUriForFile(
+                        appContext,
+                        "${appContext.packageName}.fileprovider",
+                        exportFile,
+                    )
+                    Result.success(ShareableImage(uri, "image/jpeg"))
+                } finally {
+                    if (!sheet.isRecycled) sheet.recycle()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Result.failure(error)
+            } finally {
+                originalBitmap?.takeIf { !it.isRecycled }?.recycle()
+                backgroundBitmap?.takeIf { !it.isRecycled }?.recycle()
+                advancedBitmap?.takeIf { !it.isRecycled }?.recycle()
+                recovered?.values?.forEach { bitmap ->
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                }
+            }
+        }
+
+    private fun savePng(bitmap: Bitmap, file: File) {
+        FileOutputStream(file).use { output ->
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                throw IOException("Could not write validation image")
+            }
+        }
+    }
+
+    private fun qualityDetail(
+        relativeTo: String,
+        reference: Bitmap,
+        candidate: Bitmap,
+    ): String {
+        val referenceSmall = Bitmap.createScaledBitmap(reference, VALIDATION_EVAL_SIZE, VALIDATION_EVAL_SIZE, true)
+        val candidateSmall = Bitmap.createScaledBitmap(candidate, VALIDATION_EVAL_SIZE, VALIDATION_EVAL_SIZE, true)
+        try {
+            val referencePixels = IntArray(VALIDATION_EVAL_SIZE * VALIDATION_EVAL_SIZE)
+            val candidatePixels = IntArray(VALIDATION_EVAL_SIZE * VALIDATION_EVAL_SIZE)
+            referenceSmall.getPixels(
+                referencePixels,
+                0,
+                VALIDATION_EVAL_SIZE,
+                0,
+                0,
+                VALIDATION_EVAL_SIZE,
+                VALIDATION_EVAL_SIZE,
+            )
+            candidateSmall.getPixels(
+                candidatePixels,
+                0,
+                VALIDATION_EVAL_SIZE,
+                0,
+                0,
+                VALIDATION_EVAL_SIZE,
+                VALIDATION_EVAL_SIZE,
+            )
+            val metrics = RecoveryQualityEvaluator.evaluate(referencePixels, candidatePixels)
+            val preserve = (metrics.strokePreservation.coerceIn(0f, 1f) * 100f).roundToInt()
+            val precision = (metrics.strokePrecision.coerceIn(0f, 1f) * 100f).roundToInt()
+            val area = (metrics.inkAreaRatio.coerceIn(0f, 3f) * 100f).roundToInt()
+            return "$relativeTo · preserve $preserve% · precision $precision% · " +
+                "ink area $area% · texture ${signedPercent(metrics.backgroundTextureChange)} · " +
+                "paper tone ${signedPercent(metrics.paperLumaStdChange)}"
+        } finally {
+            if (referenceSmall !== reference) referenceSmall.recycle()
+            if (candidateSmall !== candidate) candidateSmall.recycle()
+        }
+    }
+
+    private fun signedPercent(change: Float): String {
+        val percent = (change * 100f).roundToInt()
+        return if (percent > 0) "+$percent%" else "$percent%"
+    }
+
     suspend fun exportForSharing(
         document: DocumentRecord,
         selectionKey: String,
@@ -1181,6 +1428,11 @@ class DocumentRepository(
         strokeRetention = strokeRetention,
         fallbackReason = AdvancedFallbackReason.fromStored(fallbackReason),
         createdAt = createdAt,
+        strokePreservation = strokePreservation,
+        strokePrecision = strokePrecision,
+        inkAreaRatio = inkAreaRatio,
+        backgroundTextureChange = backgroundTextureChange,
+        paperLumaStdChange = paperLumaStdChange,
     )
 
     private fun resolveDisplayName(uri: Uri): String? = runCatching {
@@ -1230,6 +1482,7 @@ class DocumentRepository(
         const val PAGE_CORRECTION_MAX_DIMENSION = 2048
         const val OCR_MAX_DIMENSION = 1600
         const val ADVANCED_MAX_DIMENSION = 1280
+        const val VALIDATION_EVAL_SIZE = 256
         const val ESTIMATED_PAGE_BYTES = 8L * 1024L * 1024L
     }
 }

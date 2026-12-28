@@ -469,4 +469,6 @@ private fun conditionTitle(condition: DiagnosisCondition): String = when (condit
     DiagnosisCondition.SHADOWS -> "Shadows"
     DiagnosisCondition.BLUR -> "Possible Blur"
     DiagnosisCondition.BACKGROUND_NOISE -> "Background Noise"
+    DiagnosisCondition.PAPER_TEXTURE -> "Paper Texture"
+    DiagnosisCondition.BLEED_THROUGH -> "Possible Bleed-Through"
 }

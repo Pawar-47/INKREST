@@ -77,6 +77,7 @@ import com.inkrest.app.data.model.ModelAvailability
 import com.inkrest.app.domain.OcrResultRecord
 import com.inkrest.app.engine.RecoveryVariant
 import com.inkrest.app.engine.ocr.RecognitionEngine
+import com.inkrest.app.engine.ocr.TextDetectionResult
 import com.inkrest.app.engine.recognition.TokenStatus
 import com.inkrest.app.image.BitmapDecoder
 import com.inkrest.app.ui.components.CircleGlassButton
@@ -189,6 +190,7 @@ fun RecognitionScreen(
                     onDownloadHandwritingModel = viewModel::downloadHandwritingModel,
                     onCancelHandwritingDownload = viewModel::cancelHandwritingModelDownload,
                     onRemoveHandwritingModel = viewModel::removeHandwritingModel,
+                    onDetectLines = viewModel::detectLines,
                 )
             }
 
@@ -217,6 +219,7 @@ private fun RecognitionContent(
     onDownloadHandwritingModel: () -> Unit,
     onCancelHandwritingDownload: () -> Unit,
     onRemoveHandwritingModel: () -> Unit,
+    onDetectLines: () -> Unit,
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -225,6 +228,7 @@ private fun RecognitionContent(
     var showEditDialog by remember { mutableStateOf(false) }
     var showReviewDialog by remember { mutableStateOf(false) }
     var editText by remember { mutableStateOf("") }
+    var showLineDetection by remember { mutableStateOf(false) }
 
     val result = uiState.result
     val displayText = result?.displayText.orEmpty()
@@ -298,6 +302,10 @@ private fun RecognitionContent(
                 onSelectCandidate = onSelectCandidate,
                 onRecognize = onRecognize,
                 onCompareAll = onCompareAll,
+                detection = uiState.detection,
+                showLineDetection = showLineDetection,
+                onShowLineDetection = { showLineDetection = it },
+                onDetectLines = onDetectLines,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -995,9 +1003,18 @@ private fun OriginalImageTab(
     onSelectCandidate: (String) -> Unit,
     onRecognize: () -> Unit,
     onCompareAll: () -> Unit,
+    detection: TextDetectionResult?,
+    showLineDetection: Boolean,
+    onShowLineDetection: (Boolean) -> Unit,
+    onDetectLines: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val busy = uiState.isRecognizing || uiState.isComparing
+    LaunchedEffect(uiState.selectedKey, showLineDetection) {
+        if (showLineDetection && detection == null && !uiState.isDetectingLines) {
+            onDetectLines()
+        }
+    }
     Column(
         modifier = modifier.padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1030,6 +1047,7 @@ private fun OriginalImageTab(
                 SourceImageWithBoxes(
                     file = imageFile,
                     result = uiState.result,
+                    detection = if (showLineDetection) detection else null,
                     highlightedLine = highlightedLine,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -1050,6 +1068,48 @@ private fun OriginalImageTab(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            TinyActionPill(
+                label = if (showLineDetection) "Hide line boxes" else "Detect line boxes",
+                onClick = {
+                    if (showLineDetection) {
+                        onShowLineDetection(false)
+                    } else {
+                        onShowLineDetection(true)
+                        if (detection == null) onDetectLines()
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.weight(1f),
+            )
+            if (showLineDetection) {
+                TinyActionPill(
+                    label = if (uiState.isDetectingLines) "Detecting…" else "Detect again",
+                    onClick = onDetectLines,
+                    enabled = !busy && !uiState.isDetectingLines,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        if (showLineDetection) {
+            val summary = when {
+                uiState.isDetectingLines && detection == null -> "Detecting text lines…"
+                detection == null -> "No line detection for this image yet"
+                else -> "Detected ${detection.lineCount} lines · ink " +
+                    "${(detection.inkCoverage * 100f).roundToInt()}% · ruling px suppressed " +
+                    "${detection.suppressedRulingPixels}"
+            }
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1138,6 +1198,7 @@ private fun TinyActionPill(
 private fun SourceImageWithBoxes(
     file: File,
     result: OcrResultRecord?,
+    detection: TextDetectionResult?,
     highlightedLine: Int,
     modifier: Modifier = Modifier,
 ) {
@@ -1188,6 +1249,42 @@ private fun SourceImageWithBoxes(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    if (detection != null && detection.imageWidth > 0 && detection.imageHeight > 0) {
+                        val detectionColor = Color(0xFF1F9D63)
+                        Canvas(modifier = Modifier.matchParentSize()) {
+                            val scaleX = size.width / detection.imageWidth.toFloat()
+                            val scaleY = size.height / detection.imageHeight.toFloat()
+                            detection.lines.forEach { line ->
+                                val topLeft = Offset(line.left * scaleX, line.top * scaleY)
+                                val regionSize = Size(
+                                    (line.right - line.left) * scaleX,
+                                    (line.bottom - line.top) * scaleY,
+                                )
+                                drawRect(
+                                    color = detectionColor.copy(alpha = 0.10f),
+                                    topLeft = topLeft,
+                                    size = regionSize,
+                                )
+                                drawRect(
+                                    color = detectionColor,
+                                    topLeft = topLeft,
+                                    size = regionSize,
+                                    style = Stroke(width = 2.dp.toPx()),
+                                )
+                                line.words.forEach { word ->
+                                    drawRect(
+                                        color = detectionColor.copy(alpha = 0.55f),
+                                        topLeft = Offset(word.left * scaleX, word.top * scaleY),
+                                        size = Size(
+                                            (word.right - word.left) * scaleX,
+                                            (word.bottom - word.top) * scaleY,
+                                        ),
+                                        style = Stroke(width = 0.8.dp.toPx()),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (result != null && result.imageWidth > 0 && result.imageHeight > 0) {
                         Canvas(modifier = Modifier.matchParentSize()) {
                             val scaleX = size.width / result.imageWidth.toFloat()

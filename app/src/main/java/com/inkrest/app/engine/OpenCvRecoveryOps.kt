@@ -11,54 +11,178 @@ import org.opencv.imgproc.Imgproc
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+internal data class ToneAnchors(
+    val ink: Double?,
+    val paper: Double?,
+)
+
 /**
- * Shared OpenCV primitives used by the independent recovery engines. Keeping them here makes
- * every mode use the same tested tone mapping and paper-cleanup rules.
+ * Shared OpenCV primitives used by the independent recovery engines and text detection.
+ * All tone mapping here is data-driven: anchors are measured from the page rather than fixed
+ * to one paper colour, so a dark notebook photo and a bright printed scan receive different
+ * curves instead of the same hard threshold.
  */
 internal object OpenCvRecoveryOps {
 
     /**
-     * Estimates the mean tone of the darker (ink/pencil) population with Otsu's method.
-     * Returns null when the channel has no usable foreground population.
+     * Measured mean tone of the ink and paper populations using Otsu's split. Returns null for
+     * an anchor when one class is too small to be trusted.
      */
-    fun estimateInkAnchor(source: Mat): Double? {
-        val mask = Mat()
+    fun estimateToneAnchors(source: Mat): ToneAnchors {
+        val inkMask = Mat()
+        val paperMask = Mat()
         try {
             Imgproc.threshold(
                 source,
-                mask,
+                inkMask,
                 0.0,
                 255.0,
                 Imgproc.THRESH_BINARY_INV + Imgproc.THRESH_OTSU,
             )
             val total = source.total().toDouble().coerceAtLeast(1.0)
-            val count = Core.countNonZero(mask).toDouble()
-            if (count < total * 0.0008 || count > total * 0.55) return null
-            val meanInk = Core.mean(source, mask).`val`[0]
-            return if (meanInk.isFinite() && meanInk in 5.0..244.0) meanInk else null
+            val inkCount = Core.countNonZero(inkMask).toDouble()
+            Core.bitwise_not(inkMask, paperMask)
+            val paperCount = total - inkCount
+            val inkMean = if (inkCount >= total * 0.0008 && inkCount <= total * 0.55) {
+                Core.mean(source, inkMask).`val`[0].takeIf { it.isFinite() && it in 5.0..244.0 }
+            } else {
+                null
+            }
+            val paperMean = if (paperCount >= total * 0.25) {
+                Core.mean(source, paperMask).`val`[0].takeIf { it.isFinite() && it in 60.0..254.0 }
+            } else {
+                null
+            }
+            return ToneAnchors(inkMean, paperMean)
         } finally {
-            mask.release()
+            inkMask.release()
+            paperMask.release()
         }
     }
 
     /**
-     * Adaptive tone mapping: the measured mean ink tone is mapped toward [targetInk] and the
-     * measured paper tone is mapped toward white. The gain is capped so faint-paper noise is
-     * not amplified without bound. Controls still move [targetInk] and the paper anchor.
+     * Robust estimate of residual paper texture/noise after flat-fielding and denoising. The
+     * high-pass residual is measured only on the bright paper class (derived from Otsu) so
+     * handwriting edges do not inflate the noise floor and cause faint pencil to be erased.
      */
-    fun adaptiveStretch(
+    fun estimatePaperNoiseSigma(source: Mat): Double {
+        val paperMask = Mat()
+        val blurred = Mat()
+        val residual = Mat()
+        val residualF = Mat()
+        val residualSqF = Mat()
+        try {
+            Imgproc.threshold(
+                source,
+                paperMask,
+                0.0,
+                255.0,
+                Imgproc.THRESH_BINARY + Imgproc.THRESH_OTSU,
+            )
+            val total = source.total().toDouble().coerceAtLeast(1.0)
+            val paperCount = Core.countNonZero(paperMask).toDouble()
+            if (paperCount < total * 0.20 || paperCount > total * 0.999) {
+                val mean = Core.mean(source).`val`[0].roundToInt().coerceIn(0, 255).toDouble()
+                Imgproc.threshold(source, paperMask, mean, 255.0, Imgproc.THRESH_BINARY)
+                if (Core.countNonZero(paperMask) < total * 0.10) return 2.5
+            }
+            Imgproc.GaussianBlur(source, blurred, Size(0.0, 0.0), 2.5)
+            Core.absdiff(source, blurred, residual)
+            residual.convertTo(residualF, CvType.CV_32F)
+            Core.multiply(residualF, residualF, residualSqF)
+            val meanSquare = Core.mean(residualSqF, paperMask).`val`[0]
+            if (!meanSquare.isFinite() || meanSquare <= 0.0) return 2.5
+            return sqrt(meanSquare).coerceIn(0.8, 30.0)
+        } finally {
+            paperMask.release()
+            blurred.release()
+            residual.release()
+            residualF.release()
+            residualSqF.release()
+        }
+    }
+
+    /**
+     * Flat-field removal of background paper grain and paper tone variation while preserving
+     * strokes:
+     *  - pixels within [floor] of the measured paper level become [paperTarget];
+     *  - darker marks above the noise floor are mapped linearly from the paper level with
+     *    [gain], so faint writing retains its soft edge while paper noise is cored out;
+     *  - values brighter than the paper anchor compress smoothly to white.
+     * This replaces the previous shoulder LUT which had slope >1 in the paper range and
+     * therefore amplified paper texture.
+     */
+    fun separatePaper(
         source: Mat,
-        inkAnchor: Double?,
-        targetInk: Double,
-        paperAnchor: Double,
+        anchors: ToneAnchors,
+        floor: Double,
+        gain: Double,
+        paperTarget: Double,
         destination: Mat,
     ) {
-        val anchor = (inkAnchor ?: 170.0).coerceIn(20.0, 228.0)
-        val paper = paperAnchor.coerceIn((anchor + 16.0).coerceAtMost(254.0), 254.0)
-        val target = targetInk.coerceIn(0.0, 125.0)
-        val alpha = ((255.0 - target) / (paper - anchor)).coerceIn(0.75, 4.5)
-        val beta = target - anchor * alpha
-        source.convertTo(destination, CvType.CV_8U, alpha, beta)
+        val fallbackPaper = fallbackPaperLevel(source)
+        val paper = (anchors.paper ?: fallbackPaper).coerceIn(90.0, 254.0)
+        val ink = (anchors.ink ?: (paper - 70.0)).coerceIn(5.0, 244.0)
+        val safePaper = maxOf(paper, ink + 8.0).coerceAtMost(254.0)
+        val safeFloor = floor.coerceIn(0.5, 48.0)
+        val safeGain = gain.coerceIn(0.5, 3.2)
+        val target = paperTarget.coerceIn(170.0, 254.0)
+        val lut = buildPaperSeparationLut(safePaper, safeFloor, safeGain, target)
+        try {
+            Core.LUT(source, lut, destination)
+        } finally {
+            lut.release()
+        }
+    }
+
+    private fun fallbackPaperLevel(source: Mat): Double {
+        val mean = Core.mean(source).`val`[0]
+        return (mean * 1.06 + 4.0).coerceIn(120.0, 250.0)
+    }
+
+    private fun buildPaperSeparationLut(
+        paper: Double,
+        floor: Double,
+        gain: Double,
+        target: Double,
+    ): Mat {
+        val values = ByteArray(256)
+        for (value in 0..255) {
+            val mapped = when {
+                value >= paper -> {
+                    if (paper >= 254.0) {
+                        255.0
+                    } else {
+                        val t = ((value - paper) / (255.0 - paper)).coerceIn(0.0, 1.0)
+                        target + (255.0 - target) * t
+                    }
+                }
+                else -> {
+                    val excess = (paper - value) - floor
+                    if (excess <= 0.0) target else target - gain * excess
+                }
+            }
+            values[value] = mapped.roundToInt().coerceIn(0, 255).toByte()
+        }
+        val lut = Mat(1, 256, CvType.CV_8UC1)
+        lut.put(0, 0, values)
+        return lut
+    }
+
+    fun bilateralDenoise(
+        source: Mat,
+        diameter: Int,
+        sigmaColor: Double,
+        sigmaSpace: Double,
+        destination: Mat,
+    ) {
+        Imgproc.bilateralFilter(
+            source,
+            destination,
+            diameter.coerceIn(3, 9),
+            sigmaColor.coerceIn(4.0, 60.0),
+            sigmaSpace.coerceIn(1.5, 12.0),
+        )
     }
 
     fun unsharp(
@@ -69,7 +193,7 @@ internal object OpenCvRecoveryOps {
     ) {
         val blurred = Mat()
         try {
-            Imgproc.GaussianBlur(source, blurred, Size(0.0, 0.0), sigma)
+            Imgproc.GaussianBlur(source, blurred, Size(0.0, 0.0), sigma.coerceAtLeast(0.3))
             Core.addWeighted(source, 1.0 + amount, blurred, -amount, 0.0, destination)
         } finally {
             blurred.release()
@@ -77,89 +201,68 @@ internal object OpenCvRecoveryOps {
     }
 
     /**
-     * Soft paper cleanup. Pixels at or below [threshold] - [softness] are untouched (weak
-     * marks survive), a smooth shoulder lifts the upper-paper range, and pixels at or above
-     * [threshold] become white. Unlike a hard threshold this avoids a harsh posterized edge.
+     * Sauvola-style local threshold with a minimum contrast guard:
+     *   T = localMean * (1 + k * (localStd / 128 - 1))
+     *   T = max(T, localMean - minContrast)
+     * The guard keeps faint handwriting visible when a tile is mostly blank paper and local
+     * standard deviation is tiny. Returns an 8-bit mask (255 = ink candidate).
      */
-    fun softWhitenPaper(
-        source: Mat,
-        threshold: Double,
-        destination: Mat,
-        softness: Double = 30.0,
-    ) {
-        val lut = buildWhiteningLut(threshold, softness)
-        try {
-            if (source.channels() == 1) {
-                Core.LUT(source, lut, destination)
-                return
-            }
-            val sourceChannels = ArrayList<Mat>(source.channels())
-            val cleanedChannels = ArrayList<Mat>(source.channels())
-            try {
-                Core.split(source, sourceChannels)
-                sourceChannels.forEach { channel ->
-                    val cleaned = Mat()
-                    Core.LUT(channel, lut, cleaned)
-                    cleanedChannels.add(cleaned)
-                }
-                Core.merge(cleanedChannels, destination)
-            } finally {
-                sourceChannels.forEach { it.release() }
-                cleanedChannels.forEach { it.release() }
-            }
-        } finally {
-            lut.release()
-        }
-    }
-
-    private fun buildWhiteningLut(threshold: Double, softness: Double): Mat {
-        val high = threshold.coerceIn(200.0, 255.0)
-        val start = (high - softness.coerceIn(6.0, 48.0)).coerceAtLeast(0.0)
-        val values = ByteArray(256)
-        for (value in 0..255) {
-            val mapped = when {
-                value >= high -> 255.0
-                value <= start -> value.toDouble()
-                else -> start + (value - start) * (255.0 - start) / (high - start)
-            }
-            values[value] = mapped.roundToInt().coerceIn(0, 255).toByte()
-        }
-        val lut = Mat(1, 256, CvType.CV_8UC1)
-        lut.put(0, 0, values)
-        return lut
-    }
-
-    fun oddAdaptiveBlockSize(width: Int, height: Int, divisor: Int): Int {
-        val base = (minOf(width, height) / divisor.coerceAtLeast(1)).coerceIn(25, 61)
-        return if (base % 2 == 0) base + 1 else base
-    }
-
-    /**
-     * Scores a color channel as an ink carrier: a channel whose foreground population is both
-     * dark and substantial wins. Mean absolute deviation across the whole page was biased by
-     * paper texture rather than writing.
-     */
-    fun channelInkScore(channel: Mat, background: Mat): Double {
-        val normalized = Mat()
+    fun sauvolaLocalThreshold(
+        gray: Mat,
+        radius: Int,
+        k: Double,
+        minContrast: Double,
+    ): Mat {
+        val srcF = Mat()
+        val mean = Mat()
+        val sq = Mat()
+        val meanSq = Mat()
+        val meanOfMean = Mat()
+        val variance = Mat()
+        val std = Mat()
+        val stdNorm = Mat()
+        val factor = Mat()
+        val threshold = Mat()
+        val gap = Mat()
+        val minThreshold = Mat()
+        val zero = Mat()
         val mask = Mat()
         try {
-            OpenCvBackground.normalize(channel, background, normalized)
-            Imgproc.threshold(
-                normalized,
-                mask,
-                0.0,
-                255.0,
-                Imgproc.THRESH_BINARY_INV + Imgproc.THRESH_OTSU,
-            )
-            val total = normalized.total().toDouble().coerceAtLeast(1.0)
-            val count = Core.countNonZero(mask).toDouble()
-            if (count < total * 0.0005 || count > total * 0.60) return 0.0
-            val meanInk = Core.mean(normalized, mask).`val`[0]
-            val fraction = (count / total).coerceIn(0.0005, 0.25)
-            return (255.0 - meanInk).coerceAtLeast(0.0) * sqrt(fraction)
+            val size = Size((radius * 2 + 1).toDouble(), (radius * 2 + 1).toDouble())
+            gray.convertTo(srcF, CvType.CV_32F)
+            Imgproc.boxFilter(srcF, mean, -1, size)
+            Core.multiply(srcF, srcF, sq)
+            Imgproc.boxFilter(sq, meanSq, -1, size)
+            Core.multiply(mean, mean, meanOfMean)
+            Core.subtract(meanSq, meanOfMean, variance)
+            zero.create(mean.size(), CvType.CV_32F)
+            zero.setTo(Scalar(0.0))
+            Core.max(variance, zero, variance)
+            Core.sqrt(variance, std)
+            std.convertTo(stdNorm, CvType.CV_32F, 1.0 / 128.0)
+            val safeK = k.coerceIn(0.0, 0.8)
+            stdNorm.convertTo(factor, CvType.CV_32F, safeK, 1.0 - safeK)
+            Core.multiply(mean, factor, threshold)
+            gap.create(mean.size(), CvType.CV_32F)
+            gap.setTo(Scalar(minContrast.coerceIn(1.0, 80.0)))
+            Core.subtract(mean, gap, minThreshold)
+            Core.max(threshold, minThreshold, threshold)
+            Core.compare(srcF, threshold, mask, Core.CMP_LT)
+            return mask
         } finally {
-            normalized.release()
-            mask.release()
+            srcF.release()
+            mean.release()
+            sq.release()
+            meanSq.release()
+            meanOfMean.release()
+            variance.release()
+            std.release()
+            stdNorm.release()
+            factor.release()
+            threshold.release()
+            gap.release()
+            minThreshold.release()
+            zero.release()
         }
     }
 
@@ -194,7 +297,4 @@ internal object OpenCvRecoveryOps {
             gray.release()
         }
     }
-
-    @Suppress("unused")
-    private val sharedScalar = Scalar(0.0)
 }

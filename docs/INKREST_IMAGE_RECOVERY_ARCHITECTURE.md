@@ -15,13 +15,15 @@ optional, separately labeled mode.
 |---|---|---|
 | Decoder | `image/BitmapDecoder.kt` — `decodeOriented` | EXIF-aware exact working-resolution decode; smallest power-of-two sample kept ≥ target, then exact scale down |
 | Preparation | `engine/DocumentPreparationEngine.kt` | Non-mutating working copy sizing (≤1600 px) for recovery |
-| Background | `engine/OpenCvBackground.kt` — `estimate`, `normalize` | Downsampled close + median + Gaussian illumination field, clamped ≥ source, flat-field divide |
-| Shared ops | `engine/OpenCvRecoveryOps.kt` | Otsu ink anchor, capped adaptive stretch, unsharp, soft LUT whitening, channel scoring, bitmap conversion |
-| Natural | `engine/FaithfulRecoveryPipeline.kt` — `buildNatural` | Per-channel flat-field → Lab → CLAHE on L → adaptive ink stretch → mild unsharp → soft whitening; chroma preserved |
-| Ink Enhanced | `engine/NaturalInkRecoveryEngine.kt` | Otsu-population channel scoring (red channel for blue ink etc.) → flat-field → CLAHE → bilateral → adaptive stretch → soft whitening |
-| Pencil Enhanced | `engine/PencilRecoveryEngine.kt` | Chroma-suppressed graphite channel → flat-field → CLAHE → bilateral → adaptive stretch → Gaussian-softened adaptive threshold blend → soft whitening |
-| Neural restoration | `engine/advanced/*` | Optional DocShadow SD7K ONNX gain-map restoration with artifact check and faithful fallback |
-| OCR | `engine/ocr/*`, `engine/recognition/*` | Printed: ML Kit line recognition (default). Optional handwriting: TrOCR ONNX per line crop on ML Kit line boxes / projection fallback, with ML Kit fallback. Offline context-aware review with raw/context/user text separation |
+| Background | `engine/OpenCvBackground.kt` — `estimate`, `normalize` | 320 px close/median/Gaussian illumination field, clamped ≥ source, flat-field divide |
+| Shared ops | `engine/OpenCvRecoveryOps.kt` | Otsu ink/paper anchors, Otsu-masked paper-noise sigma, noise-floor paper separation LUT, bilateral denoise, Sauvola local threshold for detection, unsharp, bitmap conversion |
+| Natural | `engine/FaithfulRecoveryPipeline.kt` — `buildNatural`, `backgroundCorrected` | Blended per-channel/scalar flat-field → Lab → mild CLAHE on L → bilateral → measured noise-floor separation → mild unsharp; chroma preserved |
+| Ink Enhanced | `engine/NaturalInkRecoveryEngine.kt` | Per-channel normalized minimum ink evidence → mild CLAHE → bilateral → measured noise-floor separation; supports faded blue/black thin ink |
+| Pencil Enhanced | `engine/PencilRecoveryEngine.kt` | Chroma-suppressed graphite channel → flat-field → gentle CLAHE/bilateral → lower noise-floor separation → mild unsharp |
+| Neural restoration | `engine/advanced/*` | Optional DocShadow SD7K ONNX **paper-field ratio** illumination correction, independent artifact metrics, faithful fallback |
+| Text detection | `engine/ocr/TextLineDetector.kt` | Illumination-normalized Sauvola mask, ruling-line suppression, component line grouping, two-column order, conservative word boxes |
+| OCR | `engine/ocr/*`, `engine/recognition/*` | Printed ML Kit default; optional TrOCR on detected lines; offline context review with pixel-grounded word-width evidence and cross-line context; raw/context/user separation |
+| Validation | `engine/validation/ValidationSheetComposer.kt`, `DocumentRepository.buildValidationSheet` | Aligned PNG bundle + metrics.txt + shareable comparison sheet (original, background-corrected, Natural, Ink, Pencil, latest Advanced) |
 
 ## Processing flow
 
@@ -39,23 +41,23 @@ optional, separately labeled mode.
 
 ## Processing details and safeguards
 
-- **Background:** downscale to ~192 px longest side, elliptical close (5–9 px), median 3–7 px,
-  Gaussian σ ≥ 2.5, bilinear resize up, then element-wise max with the source channel. This
-  removes strokes/texture while following illumination gradients, and prevents flat-field
-  ratios > 1 clipping.
-- **Ink channel scoring:** Otsu foreground on each normalized RGB channel; score =
-  `(255 - meanInk) * sqrt(inkFraction)` with foreground fraction bounds 0.05%–60%. This
-  prefers channels carrying a dark ink population and rejects blank/noisy channels.
-- **Adaptive stretch:** measure mean ink tone (`estimateInkAnchor` via Otsu mask) and map it
-  toward configuration target (`inkLow` / `pencilLow` / 52 for natural) with paper anchored
-  near white; gain capped at 4.5× so near-blank paper noise is not amplified without bound.
-  `RecoveryControls` and diagnosis tuning still move targets deterministically.
-- **Soft whitening:** LUT leaves pixels below `threshold - softness` untouched, smoothly
-  lifts pixels between that shoulder and the threshold, maps ≥ threshold to 255. This
-  replaces the previous binary threshold that erased faint strokes near paper tone.
-- **Pencil:** graphite channel = `luma + 0.75 * (maxChannel - minChannel)` so neutral
-  graphite stays and colored ink/bleed-through is de-emphasized. Adaptive threshold is
-  Gaussian-blurred before blending (`pencilAdaptiveWeight`) to avoid jagged binary strokes.
+- **Background:** downscale to 320 px longest side, elliptical close (5–15 px), median 3–7 px,
+  Gaussian σ ≥ 3, bilinear resize up, then element-wise max with the source channel. This
+  removes strokes/texture while following shadow gradients, and prevents flat-field ratios >
+  1 clipping.
+- **Paper separation:** Otsu ink/paper anchors + paper-class high-pass RMS noise floor; LUT
+  cores deviations within the noise floor to the paper target, maps strokes linearly with
+  bounded gain, and compresses values brighter than paper to white. No fixed 232 threshold and
+  no slope>1 whitening shoulder.
+- **Natural colour:** per-channel fields blended 72% channel / 28% scalar to reduce colour
+  shadow cast while retaining page colour; Lab chroma is preserved with mild smoothing.
+- **Ink evidence:** per-pixel minimum of per-channel normalized RGB plus edge-preserving
+  denoise before tone mapping; handles blue/black/faint ink without picking one noisy channel.
+- **Pencil:** graphite channel = `luma + 0.80 × (maxChannel - minChannel)` so neutral graphite
+  stays dark and coloured ink/bleed-through is de-emphasised; gentler noise floor than ink.
+- **Sauvola local threshold:** implemented in `OpenCvRecoveryOps.sauvolaLocalThreshold` with a
+  minimum-contrast guard and used by text detection, not as the recovery tone curve (avoiding
+  erasing faint graphite).
 - **Resolution and rendering:** exact sampling in decoder avoids the confirmed 4000→1000 px
   under-sampling defect. Editor previews (1600 px), OCR candidates (1600 px) and saved outputs
   all use the same saved file per variant; before/after viewer fits both to the same box

@@ -70,24 +70,24 @@ class DocShadowOnnxEngine(
                 try {
                     val outputTensor = results.get(0) as? OnnxTensor
                         ?: throw IllegalStateException("Model output is not a tensor")
-                    @Suppress("UNCHECKED_CAST")
-                    val data = outputTensor.value as? Array<Array<Array<FloatArray>>>
-                        ?: throw IllegalStateException("Unexpected model output shape")
-                    val channels = data[0]
-                    if (channels.size < CHANNELS || channels[0].isEmpty()) {
-                        throw IllegalStateException("Unexpected model output channels")
+                    val shape = outputTensor.info.shape
+                    if (shape.size != 4 || shape[0].toInt() != 1 || shape[1].toInt() != CHANNELS) {
+                        throw IllegalStateException("Unexpected model output shape")
                     }
-                    val outputHeight = channels[0].size
-                    val outputWidth = channels[0][0].size
-                    val outputPixels = IntArray(outputWidth * outputHeight)
-                    for (y in 0 until outputHeight) {
-                        for (x in 0 until outputWidth) {
-                            val red = toByte(channels[0][y][x])
-                            val green = toByte(channels[1][y][x])
-                            val blue = toByte(channels[2][y][x])
-                            outputPixels[y * outputWidth + x] =
-                                (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
-                        }
+                    val outputHeight = shape[2].toInt().coerceAtLeast(1)
+                    val outputWidth = shape[3].toInt().coerceAtLeast(1)
+                    val floats = outputTensor.getFloatBuffer()
+                        ?: throw IllegalStateException("Model output is not float")
+                    val plane = outputHeight * outputWidth
+                    if (floats.limit() < plane * CHANNELS) {
+                        throw IllegalStateException("Model output buffer is too small")
+                    }
+                    val outputPixels = IntArray(plane)
+                    for (index in 0 until plane) {
+                        val red = toByte(floats.get(index))
+                        val green = toByte(floats.get(plane + index))
+                        val blue = toByte(floats.get(plane * 2 + index))
+                        outputPixels[index] = (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
                     }
                     val output = Bitmap.createBitmap(
                         outputWidth,

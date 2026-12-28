@@ -220,6 +220,7 @@ fun EditorScreen(
                     onControlsFinished = viewModel::finishControlsChange,
                     onSaveVersion = viewModel::saveVersion,
                     onExport = viewModel::exportCurrent,
+                    onExportValidation = viewModel::exportValidationSheet,
                     onUndo = viewModel::undo,
                     onRedo = viewModel::redo,
                     onOpenRecognition = { onOpenRecognition(document.id) },
@@ -252,6 +253,7 @@ private fun EditorContent(
     onControlsFinished: () -> Unit,
     onSaveVersion: () -> Unit,
     onExport: () -> Unit,
+    onExportValidation: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onOpenRecognition: () -> Unit,
@@ -589,6 +591,15 @@ private fun EditorContent(
                         onClick = {
                             onRedo()
                             showOptions = false
+                        },
+                        showDivider = true,
+                    )
+                    OptionRow(
+                        label = "Validation sheet",
+                        value = "compare all modes",
+                        onClick = {
+                            showOptions = false
+                            onExportValidation()
                         },
                         showDivider = true,
                     )

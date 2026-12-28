@@ -39,12 +39,13 @@ checks and are intended for benchmark reporting alongside human readability revi
 
 ## 4. Reproducible corpus
 
-`tools/benchmark/generate_corpus.py` + `reference_transcripts.json` generate ten deterministic
-synthetic degraded pages (seed 4701): faded blue ink, faded black ink, light pencil, cursive
-notes, strong shadow, shadow+noise, bleed-through, blurred low-res print, yellowed printed,
-perspective photo. This is a synthetic regression corpus, not a substitute for real
-handwriting validation. Additional real degraded pages should be added with verified
-transcripts before release claims are made.
+`tools/benchmark/generate_corpus.py` + `reference_transcripts.json` generate eleven
+deterministic synthetic degraded pages (seed 4701): faded blue ink, faded black ink, light
+pencil, cursive notes, strong shadow, shadow+noise, bleed-through, blurred low-res print,
+yellowed printed, perspective photo, and a ruled notebook page with shadow/uneven lighting.
+This is a synthetic regression corpus, not a substitute for real handwriting validation;
+the real handwritten notebook original image and verified transcript should be added when
+available (app screenshots are not quantitative input files).
 
 ## 5. Execution procedure (when device/CI is available)
 

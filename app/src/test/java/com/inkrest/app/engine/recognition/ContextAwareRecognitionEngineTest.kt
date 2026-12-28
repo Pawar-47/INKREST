@@ -78,6 +78,43 @@ class ContextAwareRecognitionEngineTest {
     }
 
     @Test
+    fun contextCarriesAcrossUnfinishedLine() {
+        val result = engine.process(
+            listOf(
+                RecognitionLineInput("Please let me know if you can meet me", confidence = 0.84f),
+                RecognitionLineInput("tornorrow", confidence = 0.82f),
+            ),
+        )
+        assertEquals("tornorrow", result.rawText.lines().last())
+        assertTrue(result.contextualText.endsWith("meet me\ntomorrow"))
+        assertTrue(result.changedTokenCount >= 1)
+    }
+
+    @Test
+    fun visualEvidenceIsUsedWithLineTextButNeverInventsText() {
+        val result = engine.process(
+            listOf(
+                RecognitionLineInput(
+                    text = "meet me tornorrow",
+                    left = 0,
+                    top = 0,
+                    right = 600,
+                    bottom = 60,
+                    confidence = 0.8f,
+                    visualEvidence = LineVisualEvidence(
+                        observedWordWidths = listOf(1.0f, 0.5f, 1.7f),
+                        lineAspect = 10f,
+                    ),
+                ),
+            ),
+        )
+        val corrected = result.tokens.firstOrNull { it.raw == "tornorrow" }
+        assertEquals("tomorrow", corrected?.finalWord)
+        assertTrue(corrected?.visualPlausibility ?: 0f > 0.75f)
+        assertEquals("meet me tornorrow", result.rawText)
+    }
+
+    @Test
     fun codecRoundTripsFlaggedTokens() {
         val result = engine.process(
             listOf(RecognitionLineInput("meet me tornorrow", confidence = 0.7f)),

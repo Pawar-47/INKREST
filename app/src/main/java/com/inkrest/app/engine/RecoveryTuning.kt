@@ -90,6 +90,30 @@ data class RecoveryTuning(
                 )
             }
 
+            if (has(DiagnosisCondition.PAPER_TEXTURE)) {
+                tuning = tuning.copy(
+                    inkDenoiseDiameter = tuning.inkDenoiseDiameter + 2,
+                    inkDenoiseColor = tuning.inkDenoiseColor + 14.0,
+                    pencilDenoiseDiameter = tuning.pencilDenoiseDiameter + 2,
+                    pencilDenoiseSigma = tuning.pencilDenoiseSigma + 12.0,
+                    inkWhitenThreshold = (tuning.inkWhitenThreshold - 5.0).coerceAtLeast(215.0),
+                    pencilWhitenThreshold = (tuning.pencilWhitenThreshold - 5.0)
+                        .coerceAtLeast(215.0),
+                    naturalWhitenThreshold = (tuning.naturalWhitenThreshold - 3.0)
+                        .coerceAtLeast(240.0),
+                )
+            }
+
+            if (has(DiagnosisCondition.BLEED_THROUGH)) {
+                tuning = tuning.copy(
+                    inkWhitenThreshold = (tuning.inkWhitenThreshold - 4.0).coerceAtLeast(215.0),
+                    pencilWhitenThreshold = (tuning.pencilWhitenThreshold - 4.0)
+                        .coerceAtLeast(215.0),
+                    inkDenoiseColor = tuning.inkDenoiseColor + 6.0,
+                    pencilDenoiseSigma = tuning.pencilDenoiseSigma + 8.0,
+                )
+            }
+
             return tuning
         }
     }

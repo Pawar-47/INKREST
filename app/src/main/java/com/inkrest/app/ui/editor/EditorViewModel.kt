@@ -277,6 +277,21 @@ class EditorViewModel(
         }
     }
 
+    fun exportValidationSheet() {
+        val doc = document.value ?: return
+        if (exporting.value) return
+        viewModelScope.launch {
+            exporting.value = true
+            val result = repository.buildValidationSheet(doc.id)
+            exporting.value = false
+            result.onSuccess { image ->
+                eventChannel.send(EditorEvent.Share(image))
+            }.onFailure {
+                eventChannel.send(EditorEvent.ShowMessage(R.string.validation_export_failed))
+            }
+        }
+    }
+
     fun exportCurrent() {
         val doc = document.value ?: return
         if (exporting.value) return

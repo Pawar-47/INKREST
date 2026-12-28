@@ -20,6 +20,11 @@ data class AdvancedResultRecord(
     val strokeRetention: Float?,
     val fallbackReason: AdvancedFallbackReason,
     val createdAt: Long,
+    val strokePreservation: Float? = null,
+    val strokePrecision: Float? = null,
+    val inkAreaRatio: Float? = null,
+    val backgroundTextureChange: Float? = null,
+    val paperLumaStdChange: Float? = null,
 ) {
     val isModelEnhanced: Boolean
         get() = kind == AdvancedResultKind.MODEL_ENHANCED

@@ -99,6 +99,33 @@ def add_bleed_through(image: Image.Image) -> Image.Image:
     return merged
 
 
+def draw_ruled_notebook_page(
+    lines: list[str],
+    ink=(58, 92, 162),
+    alpha=128,
+    size=44,
+    spacing=82,
+    start=(140, 170),
+) -> Image.Image:
+    """Synthetic ruled notebook proxy with faint writing, ruling lines, shadow and grain."""
+    page = base_page(paper=(238, 238, 232))
+    draw = ImageDraw.Draw(page)
+    width, height = page.size
+    for y in range(start[1] + spacing - 18, height - 70, spacing):
+        draw.line([(64, y), (width - 64, y)], fill=(148, 164, 198), width=2)
+    draw.line([(96, 96), (96, height - 70)], fill=(186, 124, 136), width=2)
+    layer = Image.new("RGBA", page.size, (0, 0, 0, 0))
+    text_draw = ImageDraw.Draw(layer)
+    font = load_font(size, italic=True)
+    x, y = start
+    for line in lines:
+        text_draw.text((x, y), line, font=font, fill=(*ink, alpha))
+        y += spacing
+    out = Image.alpha_composite(page.convert("RGBA"), layer).convert("RGB")
+    out = add_shadow(add_uneven_light(out), 0.36)
+    return out
+
+
 def save(image: Image.Image, name: str) -> None:
     image.save(OUT / name, "PNG", optimize=False)
 
@@ -149,6 +176,10 @@ def main() -> None:
     ImageDraw.Draw(mask).polygon(dst, fill=255)
     desk.paste(warped, (0, 0), mask)
     pages["10_perspective_photo.png"] = ("perspective_photo", desk)
+    pages["11_ruled_notebook_shadow.png"] = (
+        "ruled_notebook_shadow",
+        draw_ruled_notebook_page(NOTES),
+    )
 
     for name, (category, image) in pages.items():
         save(image, name)
@@ -167,6 +198,7 @@ def main() -> None:
             {"file": "08_blurred_lowres.png", "category": "blur_lowres", "transcript": "\n".join(PRINTED)},
             {"file": "09_yellowed_printed.png", "category": "yellowed_printed", "transcript": "\n".join(PRINTED)},
             {"file": "10_perspective_photo.png", "category": "perspective_photo", "transcript": "\n".join(LETTER)},
+            {"file": "11_ruled_notebook_shadow.png", "category": "ruled_notebook_shadow", "transcript": "\n".join(NOTES)},
         ],
     }
     (ROOT / "reference_transcripts.json").write_text(json.dumps(references, indent=2) + "\n", encoding="utf-8")

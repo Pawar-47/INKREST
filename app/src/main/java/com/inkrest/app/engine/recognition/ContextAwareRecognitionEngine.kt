@@ -13,6 +13,15 @@ enum class TokenStatus {
     }
 }
 
+data class LineVisualEvidence(
+    /**
+     * Width of each detected visual word blob divided by the line height. Empty when the line
+     * detector could not separate words (for example fully connected cursive).
+     */
+    val observedWordWidths: List<Float> = emptyList(),
+    val lineAspect: Float = 0f,
+)
+
 data class RecognitionLineInput(
     val text: String,
     val left: Int = -1,
@@ -20,6 +29,7 @@ data class RecognitionLineInput(
     val right: Int = -1,
     val bottom: Int = -1,
     val confidence: Float? = null,
+    val visualEvidence: LineVisualEvidence? = null,
 ) {
     val hasBox: Boolean
         get() = right > left && bottom > top
@@ -58,9 +68,11 @@ data class ContextualRecognitionResult(
  *
  * It never changes raw OCR text in place. A word is replaced only when all of the following
  * hold: the raw token is unknown or low-confidence, a candidate is in the bundled lexicon,
- * the candidate is visually plausible under our glyph-width model (with OCR line geometry),
- * and surrounding words / repeated document terms support it. All rejected candidates and the
- * raw token are retained for review.
+ * the candidate is visually plausible under our glyph-width model combined with measured
+ * word-blob widths from the actual line image when available, surrounding words / sentence
+ * carry-over / repeated document terms / document-topic hints support it, and the candidate
+ * passes the acceptance threshold. All rejected candidates and the raw token are retained for
+ * review.
  */
 class ContextAwareRecognitionEngine(
     lexicon: Set<String>,
@@ -79,20 +91,33 @@ class ContextAwareRecognitionEngine(
             )
         }
         val documentCategory = classifyDocument(lines.joinToString(" ") { it.text })
+        val topicHints = TOPIC_HINTS[documentCategory].orEmpty()
         val repeatedTerms = findRepeatedTerms(lines)
         val contextualBuilder = StringBuilder()
         val insights = ArrayList<TokenInsight>()
         var tokenIndex = 0
+        val wordRegex = Regex("[A-Za-z]+(?:'[A-Za-z]+)?")
 
         lines.forEachIndexed { lineIndex, line ->
             if (lineIndex > 0) contextualBuilder.append('\n')
-            val wordRegex = Regex("[A-Za-z]+(?:'[A-Za-z]+)?")
             val lineWords = wordRegex.findAll(line.text).toList()
             val replacements = ArrayList<Pair<IntRange, String>>()
+            val carryPrevious = if (lineIndex > 0 && !endsSentence(lines[lineIndex - 1].text)) {
+                lastWord(lines[lineIndex - 1].text)
+            } else {
+                null
+            }
+            val carryNext = if (lineIndex < lines.lastIndex && !endsSentence(line.text)) {
+                firstWord(lines[lineIndex + 1].text)
+            } else {
+                null
+            }
             lineWords.forEachIndexed { wordIndex, match ->
                 val raw = match.value
                 val previous = lineWords.getOrNull(wordIndex - 1)?.value?.lowercase()
+                    ?: if (wordIndex == 0) carryPrevious else null
                 val next = lineWords.getOrNull(wordIndex + 1)?.value?.lowercase()
+                    ?: if (wordIndex == lineWords.lastIndex) carryNext else null
                 val insight = evaluateToken(
                     tokenIndex = tokenIndex,
                     raw = raw,
@@ -101,6 +126,9 @@ class ContextAwareRecognitionEngine(
                     line = line,
                     confidence = line.confidence,
                     repeatedTerms = repeatedTerms,
+                    wordIndex = wordIndex,
+                    lineWords = lineWords,
+                    topicHints = topicHints,
                 )
                 insights.add(insight)
                 if (insight.finalWord != raw) {
@@ -131,6 +159,9 @@ class ContextAwareRecognitionEngine(
         line: RecognitionLineInput,
         confidence: Float?,
         repeatedTerms: Set<String>,
+        wordIndex: Int,
+        lineWords: List<MatchResult>,
+        topicHints: Set<String>,
     ): TokenInsight {
         if (raw.isBlank()) {
             return TokenInsight(tokenIndex, raw, raw, TokenStatus.UNREADABLE, confidence, null, emptyList(), "empty token")
@@ -156,10 +187,23 @@ class ContextAwareRecognitionEngine(
         val candidates = generateCandidates(raw, lineHeight, rawVisualWidth)
             .filter { it.word != lower && it.word in lexicon }
             .map { candidate ->
+                val visual = visualPlausibilityForLine(
+                    rawLower = lower,
+                    candidate = candidate.word,
+                    line = line,
+                    wordIndex = wordIndex,
+                    lineWords = lineWords,
+                )
                 val context = contextSupport(candidate.word, previous, next, repeatedTerms)
                 val confidenceScore = (confidence ?: 0.65f).toDouble().coerceIn(0.0, 1.0)
-                val score = 0.45 + 0.25 * context + 0.20 * candidate.visualPlausibility + 0.10 * confidenceScore
-                candidate.copy(score = score, contextSupport = context)
+                val topicBonus = if (candidate.word in topicHints) 0.04 else 0.0
+                val score = 0.45 + 0.25 * context + 0.20 * visual +
+                    0.10 * confidenceScore + topicBonus
+                candidate.copy(
+                    visualPlausibility = visual,
+                    contextSupport = context,
+                    score = score,
+                )
             }
             .sortedWith(compareByDescending<CandidateCandidate> { it.score }.thenBy { it.word })
         val best = candidates.firstOrNull()
@@ -269,6 +313,46 @@ class ContextAwareRecognitionEngine(
         val candidateWidth = glyphWidth(candidate)
         val widest = maxOf(rawWidth, candidateWidth).coerceAtLeast(0.01f)
         return (1.0 - kotlin.math.abs(rawWidth - candidateWidth) / widest).toDouble().coerceIn(0.0, 1.0)
+    }
+
+    /**
+     * Combines the glyph-width model with measured word-blob widths from the source line image.
+     * The calibration uses the line's own total observed width so font size and photo scale do
+     * not affect the comparison. When the detector could not separate words, falls back to the
+     * glyph-width model only (never invents pixel evidence).
+     */
+    private fun visualPlausibilityForLine(
+        rawLower: String,
+        candidate: String,
+        line: RecognitionLineInput,
+        wordIndex: Int,
+        lineWords: List<MatchResult>,
+    ): Double {
+        val base = visualPlausibility(rawLower, candidate)
+        val evidence = line.visualEvidence ?: return base
+        if (evidence.observedWordWidths.size != lineWords.size) return base
+        if (wordIndex !in evidence.observedWordWidths.indices) return base
+        val predictedTotal = lineWords.sumOf { glyphWidth(it.value).toDouble() }.coerceAtLeast(0.1)
+        val observedTotal = evidence.observedWordWidths.sum().toDouble()
+        if (observedTotal <= 0.0001) return base
+        val calibration = observedTotal / predictedTotal
+        val observed = evidence.observedWordWidths[wordIndex].toDouble()
+        val expectedCandidate = glyphWidth(candidate) * calibration
+        val widest = maxOf(observed, expectedCandidate).coerceAtLeast(0.001)
+        val regionPlausibility = (1.0 - kotlin.math.abs(observed - expectedCandidate) / widest)
+            .coerceIn(0.0, 1.0)
+        return (0.55 * base + 0.45 * regionPlausibility).coerceIn(0.0, 1.0)
+    }
+
+    private fun firstWord(text: String): String? =
+        Regex("[A-Za-z]+(?:'[A-Za-z]+)?").find(text)?.value?.lowercase()
+
+    private fun lastWord(text: String): String? =
+        Regex("[A-Za-z]+(?:'[A-Za-z]+)?").findAll(text).lastOrNull()?.value?.lowercase()
+
+    private fun endsSentence(text: String): Boolean {
+        val last = text.trimEnd().lastOrNull() ?: return true
+        return last == '.' || last == '!' || last == '?'
     }
 
     private fun contextSupport(
@@ -414,6 +498,29 @@ class ContextAwareRecognitionEngine(
             "meet me", "me tomorrow", "see you", "you tomorrow", "you soon", "best regards", "kind regards",
             "thank you", "thanks for", "yours sincerely", "sincerely yours", "follow up", "project plan",
             "lecture notes", "study notes", "meeting notes", "please let", "let us", "we will", "will be",
+            "in the", "of the", "to the", "on the", "for the", "and the", "from the", "with the",
+            "at the", "by the", "is the", "are the", "was the", "were the", "it is", "this is",
+            "we have", "you can", "we can", "they are", "there is", "that the", "as the",
+        )
+
+        val TOPIC_HINTS: Map<String, Set<String>> = mapOf(
+            "personal_letter" to setOf(
+                "dear", "sincerely", "regards", "friend", "hope", "letter", "well", "thank",
+                "please", "meet", "tomorrow", "week", "family", "wishes",
+            ),
+            "academic_notes" to setOf(
+                "lecture", "chapter", "notes", "class", "professor", "exam", "study", "lesson",
+                "course", "question", "answer", "example", "exercise", "student", "history",
+                "empire", "rule", "event", "century", "war", "dynasty",
+            ),
+            "business" to setOf(
+                "meeting", "project", "client", "deadline", "invoice", "schedule", "proposal",
+                "manager", "report", "budget", "team", "plan", "review", "deliver", "office",
+            ),
+            "medical" to setOf(
+                "patient", "diagnosis", "symptom", "tablet", "clinic", "doctor", "prescription",
+                "dose", "treatment", "medicine", "health", "pain",
+            ),
         )
     }
 }

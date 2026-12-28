@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         OcrResultEntity::class,
         AdvancedResultEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class InkrestDatabase : RoomDatabase() {
@@ -128,6 +128,16 @@ abstract class InkrestDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `advanced_results` ADD COLUMN `strokePreservation` REAL")
+                db.execSQL("ALTER TABLE `advanced_results` ADD COLUMN `strokePrecision` REAL")
+                db.execSQL("ALTER TABLE `advanced_results` ADD COLUMN `inkAreaRatio` REAL")
+                db.execSQL("ALTER TABLE `advanced_results` ADD COLUMN `backgroundTextureChange` REAL")
+                db.execSQL("ALTER TABLE `advanced_results` ADD COLUMN `paperLumaStdChange` REAL")
+            }
+        }
+
         fun getInstance(context: Context): InkrestDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -142,6 +152,7 @@ abstract class InkrestDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
+                        MIGRATION_7_8,
                     )
                     .build()
                     .also { instance = it }

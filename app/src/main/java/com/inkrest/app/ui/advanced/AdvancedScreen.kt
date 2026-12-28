@@ -648,12 +648,12 @@ private fun artifactSummary(result: AdvancedResultRecord): String {
     }
     when (result.artifactFinding) {
         ArtifactFinding.PASSED -> {
-            val retention = result.strokeRetention
+            val preservation = result.strokePreservation
             parts.add(
-                if (retention != null) {
+                if (preservation != null) {
                     stringResource(
                         R.string.advanced_artifact_passed,
-                        (retention.coerceIn(0f, 3f) * 100f).roundToInt(),
+                        (preservation.coerceIn(0f, 1f) * 100f).roundToInt(),
                     )
                 } else {
                     stringResource(R.string.advanced_artifact_passed_no_retention)
@@ -666,6 +666,9 @@ private fun artifactSummary(result: AdvancedResultRecord): String {
         ArtifactFinding.DARK_ARTIFACT_INCREASE -> parts.add(
             stringResource(R.string.advanced_artifact_dark),
         )
+        ArtifactFinding.BACKGROUND_ARTIFACT -> parts.add(
+            stringResource(R.string.advanced_artifact_background),
+        )
         ArtifactFinding.LARGE_APPEARANCE_CHANGE -> parts.add(
             stringResource(R.string.advanced_artifact_large_change),
         )
@@ -675,6 +678,49 @@ private fun artifactSummary(result: AdvancedResultRecord): String {
         ArtifactFinding.NOT_CHECKED -> if (parts.isEmpty()) {
             parts.add(stringResource(R.string.advanced_artifact_not_checked))
         }
+    }
+    val preservation = result.strokePreservation
+    val precision = result.strokePrecision
+    val areaRatio = result.inkAreaRatio
+    if (preservation != null && precision != null && areaRatio != null) {
+        parts.add(
+            stringResource(
+                R.string.advanced_metrics_strokes,
+                (preservation.coerceIn(0f, 1f) * 100f).roundToInt(),
+                (precision.coerceIn(0f, 1f) * 100f).roundToInt(),
+                (areaRatio.coerceIn(0f, 3f) * 100f).roundToInt(),
+            ),
+        )
+    }
+    result.backgroundTextureChange?.let { change ->
+        parts.add(
+            when {
+                change <= -0.03f -> stringResource(
+                    R.string.advanced_metrics_texture_reduced,
+                    (-change * 100f).roundToInt(),
+                )
+                change >= 0.03f -> stringResource(
+                    R.string.advanced_metrics_texture_increased,
+                    (change * 100f).roundToInt(),
+                )
+                else -> stringResource(R.string.advanced_metrics_texture_unchanged)
+            },
+        )
+    }
+    result.paperLumaStdChange?.let { change ->
+        parts.add(
+            when {
+                change <= -0.03f -> stringResource(
+                    R.string.advanced_metrics_paper_uneven_reduced,
+                    (-change * 100f).roundToInt(),
+                )
+                change >= 0.03f -> stringResource(
+                    R.string.advanced_metrics_paper_uneven_increased,
+                    (change * 100f).roundToInt(),
+                )
+                else -> stringResource(R.string.advanced_metrics_paper_uneven_unchanged)
+            },
+        )
     }
     return parts.joinToString(separator = "\n")
 }

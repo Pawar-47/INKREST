@@ -5,12 +5,16 @@ import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
+import kotlin.math.max
 
 /**
- * Pencil Enhanced: graphite-specific recovery. Colored marks are suppressed before tone
- * mapping by adding their chroma back to the luminance, while neutral graphite is untouched.
- * The adaptive threshold is blurred before blending so weak, thin strokes are not turned into
- * jagged binary blobs.
+ * Pencil Enhanced: graphite-specific recovery.
+ *
+ * Neutral graphite has almost no chroma, while coloured ink, bleed-through and ruled lines do.
+ * Adding a fraction of the channel chroma range to luminance raises coloured marks toward the
+ * paper level without erasing neutral graphite. Recovery then uses gentler edge-preserving
+ * denoising and a lower noise floor than ink mode so soft, faint pencil strokes survive, and
+ * paper texture is cored out instead of being contrast-amplified.
  */
 class PencilRecoveryEngine {
 
@@ -25,12 +29,8 @@ class PencilRecoveryEngine {
         val normalized = Mat()
         val claheOut = Mat()
         val denoised = Mat()
+        val separated = Mat()
         val sharpened = Mat()
-        val stretched = Mat()
-        val binary = Mat()
-        val binarySoft = Mat()
-        val blended = Mat()
-        val cleaned = Mat()
         try {
             Core.split(rgb, channels)
             Imgproc.cvtColor(rgb, gray, Imgproc.COLOR_RGB2GRAY)
@@ -41,67 +41,56 @@ class PencilRecoveryEngine {
                 Core.min(minChannel, channels[index], minChannel)
             }
             Core.subtract(maxChannel, minChannel, chroma)
-            // Neutral graphite has ~zero chroma and is unchanged. Colored ink marks become
-            // brighter in this graphite-specific channel, so pencil mode stays pencil-only.
-            Core.addWeighted(gray, 1.0, chroma, 0.75, 0.0, graphite)
+            // Coloured ink becomes brighter in this graphite-specific channel; neutral pencil
+            // and graphite are left untouched.
+            Core.addWeighted(gray, 1.0, chroma, 0.80, 0.0, graphite)
 
             OpenCvBackground.estimate(graphite, background)
             OpenCvBackground.normalize(graphite, background, normalized)
-            val clahe = Imgproc.createCLAHE(tuning.pencilClaheClip, Size(8.0, 8.0))
+
+            val claheClip = (0.70 + tuning.pencilClaheClip.coerceIn(0.6, 4.5) * 0.20)
+                .coerceIn(0.70, 1.45)
+            val clahe = Imgproc.createCLAHE(claheClip, Size(8.0, 8.0))
             clahe.apply(normalized, claheOut)
-            Imgproc.bilateralFilter(
+
+            val diameter = tuning.pencilDenoiseDiameter.coerceIn(3, 9)
+            val sigmaColor = (tuning.pencilDenoiseSigma * 0.24).coerceIn(7.0, 22.0)
+            val sigmaSpace = (diameter * 0.50).coerceIn(1.5, 5.0)
+            OpenCvRecoveryOps.bilateralDenoise(
                 claheOut,
+                diameter,
+                sigmaColor,
+                sigmaSpace,
                 denoised,
-                tuning.pencilDenoiseDiameter.coerceIn(3, 9),
-                tuning.pencilDenoiseSigma,
-                tuning.pencilDenoiseSigma,
             )
-            val inkAnchor = OpenCvRecoveryOps.estimateInkAnchor(denoised)
-            OpenCvRecoveryOps.unsharp(
-                denoised,
-                amount = tuning.pencilSharpenAmount.coerceIn(0.05, 0.85),
-                sigma = 1.1,
-                destination = sharpened,
+
+            val anchors = OpenCvRecoveryOps.estimateToneAnchors(denoised)
+            val paperSigma = OpenCvRecoveryOps.estimatePaperNoiseSigma(denoised)
+            val cleanup = ((240.0 - tuning.pencilWhitenThreshold) / 28.0).coerceIn(0.0, 1.5)
+            val floor = max(1.3, paperSigma * (1.05 + cleanup * 0.95))
+            val emphasis = (74.0 / tuning.pencilLow.coerceIn(40.0, 110.0)).coerceIn(0.65, 1.65)
+            val gain = (
+                (1.15 + tuning.pencilClaheClip.coerceIn(0.8, 4.2) * 0.16)
+                    .coerceIn(1.15, 1.80) *
+                    emphasis *
+                    (1.0 + tuning.pencilAdaptiveWeight.coerceIn(0.05, 0.45) * 0.35)
+                ).coerceIn(1.0, 2.0)
+            val paperTarget = (247.0 + cleanup * 4.5).coerceIn(240.0, 253.0)
+            OpenCvRecoveryOps.separatePaper(
+                source = denoised,
+                anchors = anchors,
+                floor = floor,
+                gain = gain,
+                paperTarget = paperTarget,
+                destination = separated,
             )
-            val paperAnchor = (tuning.pencilHigh + 30.0).coerceIn(236.0, 252.0)
-            OpenCvRecoveryOps.adaptiveStretch(
-                source = sharpened,
-                inkAnchor = inkAnchor,
-                targetInk = tuning.pencilLow,
-                paperAnchor = paperAnchor,
-                destination = stretched,
-            )
-            val blockSize = OpenCvRecoveryOps.oddAdaptiveBlockSize(
-                stretched.cols(),
-                stretched.rows(),
-                tuning.adaptiveBlockDivisor,
-            )
-            Imgproc.adaptiveThreshold(
-                stretched,
-                binary,
-                255.0,
-                Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C,
-                Imgproc.THRESH_BINARY,
-                blockSize,
-                tuning.pencilAdaptiveC,
-            )
-            Imgproc.GaussianBlur(binary, binarySoft, Size(0.0, 0.0), 1.0)
-            val adaptiveWeight = tuning.pencilAdaptiveWeight.coerceIn(0.05, 0.4)
-            Core.addWeighted(
-                stretched,
-                1.0 - adaptiveWeight,
-                binarySoft,
-                adaptiveWeight,
-                0.0,
-                blended,
-            )
-            OpenCvRecoveryOps.softWhitenPaper(
-                source = blended,
-                threshold = tuning.pencilWhitenThreshold,
-                destination = cleaned,
-                softness = 34.0,
-            )
-            return OpenCvRecoveryOps.toBitmap(cleaned)
+            val sharpAmount = tuning.pencilSharpenAmount.coerceIn(0.0, 0.8) * 0.20
+            if (sharpAmount > 0.01) {
+                OpenCvRecoveryOps.unsharp(separated, sharpAmount, 1.0, sharpened)
+            } else {
+                separated.copyTo(sharpened)
+            }
+            return OpenCvRecoveryOps.toBitmap(sharpened)
         } finally {
             channels.forEach { it.release() }
             gray.release()
@@ -113,12 +102,8 @@ class PencilRecoveryEngine {
             normalized.release()
             claheOut.release()
             denoised.release()
+            separated.release()
             sharpened.release()
-            stretched.release()
-            binary.release()
-            binarySoft.release()
-            blended.release()
-            cleaned.release()
         }
     }
 }

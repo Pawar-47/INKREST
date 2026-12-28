@@ -1,12 +1,14 @@
 # INKREST benchmark corpus
 
-`generate_corpus.py` deterministically creates ten degraded document pages in `corpus/`
+`generate_corpus.py` deterministically creates eleven degraded document pages in `corpus/`
 using Pillow and NumPy, plus `reference_transcripts.json`.
 
 The corpus covers faded blue ink, faded black ink, light pencil, cursive notes, strong
 shadows, uneven lighting with noise, bleed-through, blurred low-resolution print, yellowed
-printed paper and a perspective photograph. It is a **synthetic regression corpus** and is
-not a substitute for human-reviewed real documents.
+printed paper, a perspective photograph and a ruled notebook page with shadow/uneven light.
+It is a **synthetic regression corpus** and is not a substitute for human-reviewed real
+documents (add the real notebook original image with verified transcript before release
+claims).
 
 ## Generate
 

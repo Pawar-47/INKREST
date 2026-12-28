@@ -118,6 +118,11 @@ data class AdvancedResultEntity(
     val strokeRetention: Float?,
     val fallbackReason: String?,
     val createdAt: Long,
+    val strokePreservation: Float? = null,
+    val strokePrecision: Float? = null,
+    val inkAreaRatio: Float? = null,
+    val backgroundTextureChange: Float? = null,
+    val paperLumaStdChange: Float? = null,
 )
 
 data class DocumentWithVersions(

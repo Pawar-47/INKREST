@@ -17,6 +17,7 @@ import com.inkrest.app.domain.OcrResultRecord
 import com.inkrest.app.engine.RecoveryVariant
 import com.inkrest.app.engine.ocr.HandwritingFallbackReason
 import com.inkrest.app.engine.ocr.RecognitionEngine
+import com.inkrest.app.engine.ocr.TextDetectionResult
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -61,6 +62,8 @@ data class RecognitionUiState(
     val isExporting: Boolean = false,
     val engine: RecognitionEngine = RecognitionEngine.PRINTED,
     val handwritingModel: HandwritingModelUiState = HandwritingModelUiState(),
+    val detection: TextDetectionResult? = null,
+    val isDetectingLines: Boolean = false,
 )
 
 sealed interface RecognitionEvent {
@@ -93,6 +96,12 @@ private data class EngineUiState(
     val model: HandwritingModelUiState = HandwritingModelUiState(),
 )
 
+private data class DetectionUiState(
+    val candidateKey: String? = null,
+    val result: TextDetectionResult? = null,
+    val isDetecting: Boolean = false,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecognitionViewModel(
     private val documentId: String,
@@ -102,6 +111,7 @@ class RecognitionViewModel(
 
     private val selectedKey = MutableStateFlow(ORIGINAL_SELECTION)
     private val operation = MutableStateFlow(OcrOperation())
+    private val detectionState = MutableStateFlow(DetectionUiState())
     private val engineState = MutableStateFlow(
         EngineUiState(
             model = HandwritingModelUiState(
@@ -143,7 +153,8 @@ class RecognitionViewModel(
         coreFlow,
         operation,
         engineState,
-    ) { core, op, engine ->
+        detectionState,
+    ) { core, op, engine, detection ->
         RecognitionUiState(
             loaded = core.loaded,
             document = core.document,
@@ -157,6 +168,12 @@ class RecognitionViewModel(
             isExporting = op.isExporting,
             engine = engine.engine,
             handwritingModel = engine.model,
+            detection = if (detection.candidateKey == core.selectedKey) {
+                detection.result
+            } else {
+                null
+            },
+            isDetectingLines = detection.isDetecting,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -281,6 +298,31 @@ class RecognitionViewModel(
                 eventChannel.send(RecognitionEvent.ShowMessage(R.string.ocr_compare_partial))
             } else {
                 reportFallback(fallbackReason)
+            }
+        }
+    }
+
+    fun detectLines() {
+        val key = selectedKey.value
+        val document = uiState.value.document ?: return
+        if (detectionState.value.isDetecting) return
+        viewModelScope.launch {
+            val kept = detectionState.value.result.takeIf { detectionState.value.candidateKey == key }
+            detectionState.value = DetectionUiState(
+                candidateKey = key,
+                result = kept,
+                isDetecting = true,
+            )
+            val result = repository.detectCandidateLines(document.id, key)
+            result.onSuccess { detection ->
+                detectionState.value = DetectionUiState(
+                    candidateKey = key,
+                    result = detection,
+                    isDetecting = false,
+                )
+            }.onFailure {
+                detectionState.value = detectionState.value.copy(isDetecting = false)
+                eventChannel.send(RecognitionEvent.ShowMessage(R.string.ocr_detect_lines_failed))
             }
         }
     }

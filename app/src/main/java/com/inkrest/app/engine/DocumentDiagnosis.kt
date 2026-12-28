@@ -6,7 +6,9 @@ enum class DiagnosisCondition {
     UNEVEN_LIGHTING,
     SHADOWS,
     BLUR,
-    BACKGROUND_NOISE;
+    BACKGROUND_NOISE,
+    PAPER_TEXTURE,
+    BLEED_THROUGH;
 
     companion object {
         fun fromStored(value: String): DiagnosisCondition? = entries.firstOrNull { it.name == value }

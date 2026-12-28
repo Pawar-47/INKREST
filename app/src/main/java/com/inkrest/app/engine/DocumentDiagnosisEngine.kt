@@ -65,7 +65,9 @@ class DocumentDiagnosisEngine {
             val rgbValue = DoubleArray(3)
 
             var strokeCount = 0L
+            var strongStrokeCount = 0L
             var faintStrokeCount = 0L
+            var veryFaintCount = 0L
             var darknessSum = 0.0
             var saturationSum = 0.0
             var backgroundResidualSum = 0.0
@@ -87,6 +89,8 @@ class DocumentDiagnosisEngine {
                         strokeCount++
                         darknessSum += darkness
                         if (darkness < 70.0) faintStrokeCount++
+                        if (darkness >= 55.0) strongStrokeCount++
+                        if (darkness in 12.0..48.0) veryFaintCount++
                         rgb.get(y, x, rgbValue)
                         val maxChannel = maxOf(rgbValue[0], rgbValue[1], rgbValue[2])
                         val minChannel = minOf(rgbValue[0], rgbValue[1], rgbValue[2])
@@ -105,6 +109,8 @@ class DocumentDiagnosisEngine {
             } else {
                 0.0
             }
+            val veryFaintRatio = veryFaintCount / totalPixels
+            val paperSigma = OpenCvRecoveryOps.estimatePaperNoiseSigma(normalized)
             val noiseResidual = if (backgroundSampleCount > 0) {
                 backgroundResidualSum / backgroundSampleCount
             } else {
@@ -215,6 +221,46 @@ class DocumentDiagnosisEngine {
                 )
             }
 
+            if (paperSigma > 3.2) {
+                val confidence = if (paperSigma > 4.8) {
+                    DiagnosisConfidence.LIKELY
+                } else {
+                    DiagnosisConfidence.POSSIBLE
+                }
+                val severity = when {
+                    paperSigma > 6.5 -> DiagnosisSeverity.STRONG
+                    paperSigma > 4.8 -> DiagnosisSeverity.MODERATE
+                    else -> DiagnosisSeverity.MILD
+                }
+                conditions.add(
+                    DetectedCondition(DiagnosisCondition.PAPER_TEXTURE, confidence, severity),
+                )
+            }
+
+            // Conservative bleed-through hint: many low-contrast neutral marks together with a
+            // smaller population of strong ink strokes. This is phrased as possible because a
+            // faded pencil page can produce a similar histogram.
+            if (
+                hasWriting &&
+                veryFaintRatio > 0.025 &&
+                strongStrokeCount.toDouble() >= totalPixels * 0.001 &&
+                faintRatio > 0.55 &&
+                averageSaturation < 0.075
+            ) {
+                val confidence = if (veryFaintRatio > 0.06) {
+                    DiagnosisConfidence.POSSIBLE
+                } else {
+                    DiagnosisConfidence.UNCERTAIN
+                }
+                val severity = when {
+                    veryFaintRatio > 0.08 -> DiagnosisSeverity.MODERATE
+                    else -> DiagnosisSeverity.MILD
+                }
+                conditions.add(
+                    DetectedCondition(DiagnosisCondition.BLEED_THROUGH, confidence, severity),
+                )
+            }
+
             val recommendedVariant = when {
                 pencilDetected -> RecoveryVariant.PENCIL_ENHANCED
                 fadedInkDetected -> RecoveryVariant.INK_ENHANCED
@@ -260,6 +306,6 @@ class DocumentDiagnosisEngine {
     }
 
     private companion object {
-        const val ANALYSIS_MAX_DIMENSION = 256
+        const val ANALYSIS_MAX_DIMENSION = 384
     }
 }
