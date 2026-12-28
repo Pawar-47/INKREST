@@ -33,7 +33,7 @@ class TextQualityEvaluatorTest {
             reference = "please let me know",
             hypothesis = "please know",
         )
-        assertTrue(metrics.wordErrorRate > 0.5)
+        assertEquals(2.0 / 4.0, metrics.wordErrorRate, 0.0001)
         assertTrue(metrics.characterErrorRate > 0.0)
     }
 }
